@@ -14,6 +14,8 @@ concurrency:
 env:
   RUSTFLAGS: -D warnings
   RUSTDOCFLAGS: -D warnings
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+  GH_TOKEN: ${{ secrets.SPATIE_GITHUB_TOKEN }}
 
 jobs:
   test:
@@ -26,6 +28,10 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate dependencies when a token is configured
+        if: env.GH_TOKEN != ''
+        shell: bash
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -47,7 +53,7 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
       - run: cargo test --locked --doc --all-features
       - run: cargo doc --locked --no-deps --all-features
-      - run: cargo package --locked --allow-dirty
+      - run: cargo check --locked --no-default-features
 
   msrv:
     name: MSRV / 1.99.0
@@ -55,6 +61,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate dependencies when a token is configured
+        if: env.GH_TOKEN != ''
+        shell: bash
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.99.0
@@ -73,6 +83,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate dependencies when a token is configured
+        if: env.GH_TOKEN != ''
+        shell: bash
+        run: gh auth setup-git
       - uses: dtolnay/rust-toolchain@stable
       - name: Configure template sample
         if: hashFiles('configure.py') != ''

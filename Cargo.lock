@@ -3148,16 +3148,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-responsecache"
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f5a00d0986f79b9270a9269739f67baa942b23e1#f5a00d0986f79b9270a9269739f67baa942b23e1"
+dependencies = [
+ "laravel-rust",
+]
+
+[[package]]
+name = "spatie-laravel-responsecache"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "clap",
  "futures-util",
  "http",
  "http-body-util",
  "laravel-rust",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
+ "spatie-laravel-package-tools",
  "tempfile",
  "tokio",
  "tower",

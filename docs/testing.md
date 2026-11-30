@@ -11,7 +11,7 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 cargo doc --locked --no-deps --all-features
-cargo package --locked --allow-dirty
+cargo check --locked --no-default-features
 ```
 
 Set `RUSTDOCFLAGS` to `-D warnings` when running the documentation commands. In POSIX shells, prefix each command with `RUSTDOCFLAGS='-D warnings'`. In PowerShell, first run `$env:RUSTDOCFLAGS = '-D warnings'`.
@@ -39,4 +39,9 @@ Integration tests create real framework applications and disposable SQLite datab
 requests through the actual middleware/router, not a simulated request wrapper. They cover guest
 caching, expiry, invalidation isolation, authentication/session/CSRF bypass, request key distinctions,
 unsafe response exclusions, and binary response replay. They need no production credentials or services.
-Packaging verifies a local archive only; publishing and deployments are not part of these checks.
+The hook suite adapts upstream profile, hasher, tagging, command, replacer, minimum-request,
+and debug-header cases. It also tests native event fakes and actual container overrides through
+HTTP requests. Flexible-cache tests coordinate background refreshes and check fresh, stale,
+expired, and ineligible responses. No model or job is owned by this package.
+Cargo's registry packaging cannot resolve the unpublished Git-only package-tools dependency.
+Use the pinned Git source or a local checkout. Publishing and deployments are not part of these checks.

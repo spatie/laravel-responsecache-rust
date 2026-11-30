@@ -37,7 +37,8 @@ For a per-response veto return `Cache-Control: no-store`. Do not put per-user in
 forms, or tokens in public responses, even if the request initially had no cookie. Responses
 with session extensions or `Set-Cookie` are passed through untouched. The session-enabled
 web group always creates a CSRF token and emits a session cookie, so it cannot be shared.
-The package deliberately does not replace tokens or remove session cookies.
+The package does not replace CSRF tokens or remove session cookies. Custom replacers only
+run for otherwise eligible public bodies; they cannot enable caching of session routes.
 
 Framework `View` responses carry non-serializable view metadata in their extensions.
 For a cacheable public template, render explicitly into a response:
@@ -110,5 +111,38 @@ custom extensions. Only select routes whose output can safely be shared for thes
 Use an explicit app namespace change or `clear` when deploying changed representations.
 
 Cloud edge cache control and purge calls are separate application concerns. This package
-does not call Cloudflare, enqueue jobs, register production schedules, or provide a global
-store-flushing command.
+does not call Cloudflare, enqueue jobs, or register production schedules. Its optional
+`responsecache:clear` command invalidates only its own configured namespace, never a whole store.
+
+## Tags and specific URLs
+
+Use `.tags(["posts", "homepage"])` on a route cache handle. `clear_tags(&["posts"]).await?`
+invalidates any response carrying that tag, preserving unrelated tags and untagged responses.
+Global tags in `Config` are included alongside route tags. `clear()` invalidates every tag
+partition in the namespace. Native repositories do not expose tags, so this package rotates
+tag generations through the existing repository instead of introducing another cache backend.
+
+`forget("https://example.test/posts/42").await?` invalidates all header and profile-suffix
+representations of that exact URL. Use the same scheme, origin, raw query order, and namespace
+as incoming requests. Configured ignored query keys are removed from invalidation URLs too.
+Use `clear_tags` for groups of URLs rather than wildcard URL scans.
+
+## Flexible caching
+
+```rust
+use std::time::Duration;
+use spatie_responsecache::ResponseCache;
+
+let cache = ResponseCache::new("memory", "public-pages")
+    .lifetime(Duration::from_secs(60))
+    .flexible(Duration::from_secs(300));
+# assert!(format!("{cache:?}").contains("public-pages"));
+```
+
+The response is fresh for 60 seconds, then stale for another 300. During grace, the native
+repository returns the old response and refreshes it under its own lock in a framework
+background task. Beyond grace, the request waits for a new response. Clear operations also
+isolate in-flight refreshes in their old generation. This is process-local background work,
+not a durable job. All the ordinary safety checks, hooks and admission rules still apply.
+An ineligible synchronous result is returned unchanged and not stored. A rejected background
+refresh leaves the old response until expiry and the framework reports the rejected refresh.
