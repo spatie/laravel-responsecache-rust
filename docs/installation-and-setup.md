@@ -4,11 +4,11 @@ weight: 3
 ---
 
 Requires Rust 1.99 or newer. Install Rust using [rustup](https://rustup.rs/).
-The package is private and cannot be published. Add it by local path or a pinned private Git revision:
+The package is not published to crates.io. Add it by local path or a pinned Git revision:
 
 ```toml
 [dependencies]
-spatie-responsecache = { path = "../laravel-responsecache-rust" }
+spatie-laravel-responsecache = { path = "../laravel-responsecache-rust" }
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
@@ -20,3 +20,9 @@ Configure the named store, its connection, and its application prefix normally. 
 driver, create the framework cache tables in an application migration using `laravel::cache::tables!()`.
 Migration execution is the application's responsibility. All app processes and invalidation jobs
 must use the same store, prefix, and response namespace. Do not use failover or read-replica stores.
+
+For shared configuration, container overrides, and the clear command, install `service_provider()`
+and attach `CacheResponse` to selected stateless routes. See [configuration and hooks](configuration-and-hooks.md).
+The provider uses `spatie-laravel-package-tools`, pinned to a reviewed Git revision.
+Dependencies are public. CI uses `SPATIE_GITHUB_TOKEN` only when that optional secret is set.
+Never put credentials in Cargo.toml or Cargo.lock. Publishing to crates.io is disabled.

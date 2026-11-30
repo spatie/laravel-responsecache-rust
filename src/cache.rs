@@ -1,0 +1,225 @@
+use std::{sync::Arc, time::Duration};
+
+use laravel::{cache::Repository, http::Request};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{Config, events::*, extensions::*};
+
+/// Public-response middleware and an invalidation handle for one application namespace.
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct ResponseCache {
+    pub(crate) config: Config,
+    pub(crate) namespace: String,
+    pub(crate) profile: Arc<dyn CacheProfile>,
+    pub(crate) hasher: Arc<dyn RequestHasher>,
+    pub(crate) replacers: Vec<Arc<dyn Replacer>>,
+    pub(crate) serializer: Arc<dyn Serializer>,
+}
+
+const GENERATION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+impl ResponseCache {
+    /// Select a native cache store and a namespace. Defaults to seven days and 2 MiB.
+    pub fn new(store: impl Into<String>, namespace: &str) -> Self {
+        Self::from_config(Config {
+            store: store.into(),
+            namespace: namespace.into(),
+            ..Config::default()
+        })
+    }
+
+    /// Construct explicitly from the application's final typed configuration section.
+    pub fn from_config(config: Config) -> Self {
+        Self {
+            namespace: format!(
+                "responsecache:v2:{:x}",
+                Sha256::digest(config.namespace.as_bytes())
+            ),
+            config,
+            profile: Arc::new(CacheAllSuccessfulGetRequests),
+            hasher: Arc::new(DefaultHasher),
+            replacers: Vec::new(),
+            serializer: Arc::new(JsonSerializer),
+        }
+    }
+
+    /// Set the TTL. Zero bypasses reads and writes.
+    pub fn lifetime(mut self, lifetime: Duration) -> Self {
+        self.config.lifetime = lifetime;
+        self
+    }
+    /// Serve stale responses during this grace period while the framework refreshes them.
+    /// Background refresh is process-local work, not a durable queued job.
+    pub fn flexible(mut self, grace: Duration) -> Self {
+        self.config.grace = Some(grace);
+        self
+    }
+    /// Set the maximum cacheable body size. Streams bypass caching.
+    pub fn max_body_bytes(mut self, bytes: usize) -> Self {
+        self.config.max_body_bytes = bytes;
+        self
+    }
+    /// Exclude a native path pattern, such as `password/*`.
+    pub fn exclude_path(mut self, pattern: impl Into<String>) -> Self {
+        self.config.excluded_paths.push(pattern.into());
+        self
+    }
+    /// Bypass a decoded query key, including its bracketed forms.
+    pub fn exclude_query_parameter(mut self, name: impl Into<String>) -> Self {
+        self.config.excluded_query_parameters.push(name.into());
+        self
+    }
+    /// Opt in to ignoring a tracking parameter. Other raw query fields remain unchanged.
+    pub fn ignore_query_parameter(mut self, name: impl Into<String>) -> Self {
+        self.config.ignored_query_parameters.push(name.into());
+        self
+    }
+    /// Assign route tags, in addition to any configured global tags.
+    pub fn tags(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.config.tags.extend(tags.into_iter().map(Into::into));
+        self.config.tags.sort();
+        self.config.tags.dedup();
+        self
+    }
+    /// Use an application-owned policy.
+    pub fn profile(mut self, profile: impl CacheProfile) -> Self {
+        self.profile = Arc::new(profile);
+        self
+    }
+    /// Use an application-owned request hasher.
+    pub fn hasher(mut self, hasher: impl RequestHasher) -> Self {
+        self.hasher = Arc::new(hasher);
+        self
+    }
+    /// Append an ordered response replacer.
+    pub fn replacer(mut self, replacer: impl Replacer) -> Self {
+        self.replacers.push(Arc::new(replacer));
+        self
+    }
+    /// Use an application-owned response serializer.
+    pub fn serializer(mut self, serializer: impl Serializer) -> Self {
+        self.serializer = Arc::new(serializer);
+        self
+    }
+
+    pub(crate) fn normalized_url(&self, url: &str) -> String {
+        if self.config.ignored_query_parameters.is_empty() {
+            return url.into();
+        }
+        let Some((base, query)) = url.split_once('?') else {
+            return url.into();
+        };
+        let query = query
+            .split('&')
+            .filter(|part| {
+                let key = url::form_urlencoded::parse(part.as_bytes())
+                    .next()
+                    .map(|(key, _)| key.into_owned())
+                    .unwrap_or_default();
+                !self.config.ignored_query_parameters.iter().any(|name| {
+                    key == *name
+                        || key
+                            .strip_prefix(name)
+                            .is_some_and(|rest| rest.starts_with('['))
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        if query.is_empty() {
+            base.into()
+        } else {
+            format!("{base}?{query}")
+        }
+    }
+
+    fn generation_key(&self, scope: &str) -> String {
+        format!(
+            "{}:generation:{:x}",
+            self.namespace,
+            Sha256::digest(scope.as_bytes())
+        )
+    }
+
+    async fn generation(&self, store: &Repository, scope: &str) -> laravel::Result<String> {
+        let key = self.generation_key(scope);
+        for _ in 0..3 {
+            if let Some(generation) = store.get(&key).await? {
+                return Ok(generation);
+            }
+            store
+                .add(&key, Uuid::new_v4().to_string(), GENERATION_TTL)
+                .await?;
+        }
+        Err(laravel::Error::msg(
+            "response cache generation could not be initialized",
+        ))
+    }
+
+    pub(crate) async fn key(
+        &self,
+        request: &Request,
+        store: &Repository,
+    ) -> laravel::Result<String> {
+        let url = self.normalized_url(&request.full_url());
+        let mut generations = vec![
+            self.generation(store, "all").await?,
+            self.generation(store, &format!("url:{url}")).await?,
+        ];
+        let mut tags = self.config.tags.clone();
+        tags.sort();
+        tags.dedup();
+        for tag in tags {
+            generations.push(self.generation(store, &format!("tag:{tag}")).await?);
+        }
+        Ok(format!(
+            "{}:{}:{}",
+            self.namespace,
+            generations.join(":"),
+            self.hasher
+                .hash(request, &url, &self.profile.suffix(request))
+        ))
+    }
+
+    async fn invalidate(&self, scopes: Vec<String>) -> laravel::Result<()> {
+        laravel::event::dispatch(ClearingResponseCache).await?;
+        let result = async {
+            let store = laravel::cache::store(&self.config.store)?;
+            for scope in scopes {
+                store
+                    .put(
+                        &self.generation_key(&scope),
+                        Uuid::new_v4().to_string(),
+                        GENERATION_TTL,
+                    )
+                    .await?;
+            }
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            laravel::event::dispatch(ClearingResponseCacheFailed).await?;
+        } else {
+            laravel::event::dispatch(ClearedResponseCache).await?;
+        }
+        result
+    }
+
+    /// Invalidate this entire namespace without flushing unrelated values or locks.
+    /// In-flight writers retain their old generation. Requires an application context.
+    pub async fn clear(&self) -> laravel::Result<()> {
+        self.invalidate(vec!["all".into()]).await
+    }
+    /// Invalidate all representations of an absolute URL, including headers and suffixes.
+    pub async fn forget(&self, url: &str) -> laravel::Result<()> {
+        self.invalidate(vec![format!("url:{}", self.normalized_url(url))])
+            .await
+    }
+    /// Invalidate responses containing any of the supplied tags. Empty tags do nothing.
+    /// Uses namespace generations because the native framework has no tagged repositories.
+    pub async fn clear_tags(&self, tags: &[&str]) -> laravel::Result<()> {
+        self.invalidate(tags.iter().map(|tag| format!("tag:{tag}")).collect())
+            .await
+    }
+}

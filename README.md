@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/laravel-responsecache-rust/blob/main/LICENSE.md)
 
 Cache public HTML and feeds through framework middleware and named cache stores.
-This package is private and has `publish = false`. Do not publish it or its documentation.
+Install from Git or a local checkout. The package is not published to crates.io.
 
 ## Support us
 
@@ -18,7 +18,7 @@ Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a local path dependen
 
 ```toml
 [dependencies]
-spatie-responsecache = { path = "../laravel-responsecache-rust" }
+spatie-laravel-responsecache = { path = "../laravel-responsecache-rust" }
 ```
 
 ## Usage
@@ -79,6 +79,20 @@ Protect forwarded headers with the framework's trusted-proxy/host configuration.
 Cache/backend and body-read errors propagate as framework errors. Do not use a memoized,
 read-replica, or failover cache for invalidation-sensitive responses; all processes must read
 the same authoritative store and prefix. See the [usage guide](docs/usage.md) for configuration.
+
+## Configuration and hooks
+
+- `service_provider()` registers typed `Config`, environment defaults, a lazy `ResponseCache`, and `responsecache:clear` through package-tools.
+- `CacheResponse` middleware resolves that service, including application container overrides. Middleware placement remains explicit.
+- Explicit `ResponseCache` handles support route lifetimes, tags, exclusions, and opt-in ignored tracking keys.
+- `CacheProfile`, `RequestHasher`, `Replacer`, and `Serializer` are application-owned extension traits.
+- `clear()`, `forget(absolute_url)`, and `clear_tags()` invalidate without flushing other application data.
+- Native events report hits, misses, and clear success or failure. Optional debug headers use the framework clock.
+- Admission counters keep one-off pages out of the cache. Flexible caching serves stale responses during a native background refresh.
+
+Read [configuration and extension points](docs/configuration-and-hooks.md) for provider setup,
+environment variables, custom implementations, events, and commands. The short Rust import
+remains `spatie_responsecache`.
 
 ## Testing
 
