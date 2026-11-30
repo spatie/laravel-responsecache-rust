@@ -1,27 +1,12 @@
-# {{description}}
+# Cache public HTTP responses safely
 
-[![Latest version on crates.io](https://img.shields.io/crates/v/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
-[![Tests](https://img.shields.io/github/actions/workflow/status/{{owner}}/{{repository}}/ci.yml?branch=main&style=flat-square)](https://github.com/{{owner}}/{{repository}}/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md)
-[![Total downloads](https://img.shields.io/crates/d/{{crate_name}}.svg?style=flat-square)](https://crates.io/crates/{{crate_name}})
+[![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-responsecache-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-responsecache-rust/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/laravel-responsecache-rust/blob/main/LICENSE.md)
 
-<!--delete-->
----
-Use this template to create a Rust package:
-
-1. Press the "Use this template" button to create a new repository with this skeleton's contents.
-2. Run `python3 configure.py` (Windows: `py -3 configure.py`) to replace the placeholders and remove the template-only files.
-3. Have fun creating your package.
-
-Requires Python 3.11+ for configuration and [Rust](https://rustup.rs/) 1.89+ for the library. See [SKELETON.md](SKELETON.md) for template maintenance and non-interactive use.
-
----
-<!--/delete-->
-{{description}}
+Cache public HTML and feeds through framework middleware and named cache stores.
+This package is private and has `publish = false`. Do not publish it or its documentation.
 
 ## Support us
-
-[<img src="https://spatie.be/github-ad-image/{{repository}}.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/{{repository}})
 
 We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
 
@@ -29,28 +14,71 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Installation
 
-Requires Rust 1.89 or newer. Once the crate is published:
-
-```sh
-cargo add {{crate_name}}
-```
-
-Before publication, use a path dependency from a neighboring application:
+Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a local path dependency:
 
 ```toml
 [dependencies]
-{{crate_name}} = { path = "../{{repository}}" }
+spatie-responsecache = { path = "../laravel-responsecache-rust" }
 ```
 
 ## Usage
 
 ```rust
-use {{crate_import}}::greet;
+# use laravel::testing::MakesHttpRequests;
+# let directory = tempfile::tempdir()?;
+use laravel::{Application, http::Response};
+use spatie_responsecache::ResponseCache;
 
-assert_eq!(greet("Freek"), "Hello, Freek!");
+let cache = ResponseCache::new("memory", "public-pages");
+let middleware = cache.clone();
+let app = Application::configure()
+#   .for_testing(directory.path())
+    .with_routing(move |routing, _| {
+        routing.routes(move |route| {
+            route.get("/", || async {
+                Response::new("<h1>Blog</h1>").with_header("content-type", "text/html")
+            }).middleware(middleware);
+        });
+    })
+    .create();
+# tokio::runtime::Runtime::new()?.block_on(async {
+# app.get("/").await.assert_ok().assert_see("Blog");
+# app.get("/").await.assert_ok().assert_see("Blog");
+# app.scope(async || cache.clear().await).await
+# })?;
+# Ok::<(), laravel::Error>(())
 ```
 
-See the [usage guide](https://github.com/{{owner}}/{{repository}}/blob/main/docs/usage.md).
+Use a shared database or Redis store in a multi-process application. Select it by name
+instead of `memory`; enable the corresponding feature on the application's framework dependency.
+After a content transaction commits, call `cache.clear().await?` inside the application context.
+This invalidates all responses in `public-pages`, including feeds, without flushing unrelated
+cache entries, rate limits, or locks. Edge-cache headers and purge jobs stay app-owned.
+
+## Safety contract
+
+Only attach this middleware to explicitly public, stateless routes registered with
+`routing.routes`, not the session-enabled `routing.web` group. Keep login, registration,
+password reset, search, community, testimonial, and all other forms outside that group.
+It bypasses requests with any cookie, authentication, session, body, conditional/range header,
+AJAX/Livewire/Inertia header, or `preview`/`ogimage` query key. Authentication middleware must
+run before this cache, never inside it.
+
+Responses must be successful, bounded HTML, text, JSON, XML, Atom, or RSS. Session-bearing,
+cookie-setting, private, no-store, no-cache, partial, redirect, download, unknown-length streamed,
+and extension-bearing responses are not stored. Neither are responses with explicit freshness
+headers (`Age`, `Expires`, `max-age`, `s-maxage`), which require downstream age accounting.
+The middleware never strips cookies or replaces CSRF tokens. It cannot recognize a manually
+embedded secret in otherwise public HTML; public-route selection remains the application's responsibility.
+
+Keys preserve origin including scheme and port, raw path/query including order and duplicate
+parameters, and every request header including repeated values. Tracking parameters are not
+discarded. This trades some hit rate for avoiding shared responses across different inputs.
+Protect forwarded headers with the framework's trusted-proxy/host configuration.
+
+Cache/backend and body-read errors propagate as framework errors. Do not use a memoized,
+read-replica, or failover cache for invalidation-sensitive responses; all processes must read
+the same authoritative store and prefix. See the [usage guide](docs/usage.md) for configuration.
 
 ## Testing
 
@@ -59,27 +87,27 @@ cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features
 ```
 
-See [all quality checks](https://github.com/{{owner}}/{{repository}}/blob/main/docs/testing.md). The README and Markdown guides are tested by rustdoc, including setup on hidden `# ` lines.
+See [all quality checks](https://github.com/spatie/laravel-responsecache-rust/blob/main/docs/testing.md). The README and Markdown guides are tested by rustdoc, including setup on hidden `# ` lines.
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/{{owner}}/{{repository}}/blob/main/CHANGELOG.md).
+See [CHANGELOG.md](https://github.com/spatie/laravel-responsecache-rust/blob/main/CHANGELOG.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/{{owner}}/{{repository}}/blob/main/CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
+See [CONTRIBUTING.md](https://github.com/spatie/laravel-responsecache-rust/blob/main/CONTRIBUTING.md) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
 
 Using an AI coding agent? Load Apollo's [rust-best-practices skill](https://github.com/apollographql/skills/tree/main/skills/rust-best-practices) when writing or reviewing code in this package.
 
 ## Security Vulnerabilities
 
-Report vulnerabilities privately using the instructions in [SECURITY.md](https://github.com/{{owner}}/{{repository}}/blob/main/SECURITY.md).
+Report vulnerabilities privately using the instructions in [SECURITY.md](https://github.com/spatie/laravel-responsecache-rust/blob/main/SECURITY.md).
 
 ## Credits
 
-- [{{author_name}}](https://github.com/{{author_username}})
-- [All contributors](https://github.com/{{owner}}/{{repository}}/graphs/contributors)
+- [Freek Van der Herten](https://github.com/freekmurze)
+- [All contributors](https://github.com/spatie/laravel-responsecache-rust/graphs/contributors)
 
 ## License
 
-The MIT License (MIT). See [LICENSE.md](https://github.com/{{owner}}/{{repository}}/blob/main/LICENSE.md).
+The MIT License (MIT). See [LICENSE.md](https://github.com/spatie/laravel-responsecache-rust/blob/main/LICENSE.md).

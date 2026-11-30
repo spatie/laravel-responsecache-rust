@@ -1,19 +1,34 @@
 [package]
-name = {{crate_name_quoted}}
+name = "spatie-responsecache"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
-authors = [{{author_quoted}}]
-description = {{description_quoted}}
+rust-version = "1.99"
+publish = false
+authors = ["Freek Van der Herten <freek@spatie.be>"]
+description = "Cache public HTTP responses safely"
 license = "MIT"
-repository = "https://github.com/{{owner}}/{{repository}}"
-documentation = "https://docs.rs/{{crate_name}}"
+repository = "https://github.com/spatie/laravel-responsecache-rust"
 readme = "README.md"
 keywords = ["spatie"]
-categories = ["development-tools"]
+categories = ["web-programming::http-server", "caching"]
 include = ["/src/", "/tests/*.rs", "/build.rs", "/docs/", "/README.md", "/LICENSE.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/Cargo.lock"]
 
 [dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
+axum = { version = "0.8", default-features = false }
+http = "1"
+http-body-util = "0.1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+futures-util = "0.3"
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite", "minijinja"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
 
 [lints.rust]
 unsafe_code = "forbid"

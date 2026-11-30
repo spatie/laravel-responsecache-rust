@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `{{crate_name}}` will be documented in this file.
+All notable changes to `spatie-responsecache` will be documented in this file.
 
 ## Unreleased
 
