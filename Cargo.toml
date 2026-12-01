@@ -32,7 +32,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite", "minijinja"] }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite", "database-mysql", "minijinja"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }

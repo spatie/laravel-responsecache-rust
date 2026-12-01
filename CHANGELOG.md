@@ -15,3 +15,5 @@ All notable changes to `spatie-laravel-responsecache` will be documented in this
 - Hash URL, method and suffix by default, with configurable tracking-key exclusions.
 - Keep bounded-body collection and stream/trailer bypasses.
 - Report ordinary cache-entry read/decode failures and regenerate the response.
+- Bound response and generation keys for database `VARCHAR(255)` columns, including prefixed,
+  tagged, admission-counter and flexible-cache variants. Start a new v4 key namespace.

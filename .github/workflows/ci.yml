@@ -55,6 +55,46 @@ jobs:
       - run: cargo doc --locked --no-deps --all-features
       - run: cargo check --locked --no-default-features
 
+  database:
+    name: Database / ${{ matrix.database.driver }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - driver: mysql
+            image: mysql:8.4
+            health: mysqladmin ping -h localhost -proot
+          - driver: mariadb
+            image: mariadb:11.8
+            health: mariadb-admin ping -h localhost -proot
+    services:
+      database:
+        image: ${{ matrix.database.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: responsecache_keys
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="${{ matrix.database.health }}"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      RESPONSE_CACHE_MYSQL_URL: ${{ matrix.database.driver }}://root:root@127.0.0.1:3306/responsecache_keys
+    steps:
+      - uses: actions/checkout@v7
+      - name: Authenticate dependencies when a token is configured
+        if: env.GH_TOKEN != ''
+        run: gh auth setup-git
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test bounded keys against native database stores
+        run: cargo test --locked --test database_keys -- --include-ignored
+
   msrv:
     name: MSRV / 1.99.0
     runs-on: ubuntu-latest

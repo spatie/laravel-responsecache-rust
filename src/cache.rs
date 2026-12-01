@@ -35,7 +35,7 @@ impl ResponseCache {
     pub fn from_config(config: Config) -> Self {
         Self {
             namespace: format!(
-                "responsecache:v3:{:x}",
+                "responsecache:v4:{:x}",
                 Sha256::digest(config.namespace.as_bytes())
             ),
             config,
@@ -143,9 +143,8 @@ impl ResponseCache {
 
     fn generation_key(&self, scope: &str) -> String {
         format!(
-            "{}:generation:{:x}",
-            self.namespace,
-            Sha256::digest(scope.as_bytes())
+            "responsecache:{:x}",
+            Sha256::digest(format!("{}:generation:{scope}", self.namespace).as_bytes())
         )
     }
 
@@ -183,10 +182,10 @@ impl ResponseCache {
             generations.push(self.generation(store, &format!("tag:{tag}")).await?);
         }
         Ok(format!(
-            "{}:{}:{}",
-            self.namespace,
-            generations.join(":"),
-            hash
+            "responsecache:{:x}",
+            Sha256::digest(
+                format!("{}:{}:{hash}", self.namespace, generations.join(":")).as_bytes()
+            )
         ))
     }
 
