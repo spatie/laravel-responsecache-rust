@@ -4,82 +4,15 @@ use std::{
 };
 
 use axum::body::{Body, HttpBody};
-use http::{HeaderName, HeaderValue, StatusCode, Version, header};
+use http::{HeaderName, HeaderValue, StatusCode, header};
 use http_body_util::BodyExt;
-use laravel::http::Response;
+use laravel::{http::Response, session::Session};
 use serde::{Deserialize, Serialize};
 
 use crate::ResponseCache;
 
 #[derive(Clone, Default)]
 pub(crate) struct Admissions(Arc<Mutex<HashMap<String, bool>>>);
-
-pub(crate) fn has_directive(headers: &http::HeaderMap, excluded: &[&str]) -> bool {
-    headers.get_all(header::CACHE_CONTROL).iter().any(|value| {
-        value.to_str().map_or(true, |value| {
-            value.split(',').any(|part| {
-                let name = part.split('=').next().unwrap_or_default().trim();
-                excluded
-                    .iter()
-                    .any(|excluded| name.eq_ignore_ascii_case(excluded))
-            })
-        })
-    })
-}
-
-pub(crate) fn cacheable(response: &Response) -> bool {
-    let headers = response.headers();
-    let media_type = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .unwrap_or_default()
-        .trim();
-    response.status().is_success()
-        && response.status() != StatusCode::PARTIAL_CONTENT
-        && !matches!(response.version(), Version::HTTP_09 | Version::HTTP_10)
-        && response.extensions().is_empty()
-        && ![
-            "set-cookie",
-            "content-range",
-            "connection",
-            "transfer-encoding",
-            "trailer",
-            "upgrade",
-            "keep-alive",
-            "proxy-authenticate",
-            "proxy-authorization",
-            "te",
-            "content-disposition",
-            "x-csrf-token",
-            "x-xsrf-token",
-            "age",
-            "expires",
-        ]
-        .iter()
-        .any(|name| headers.contains_key(*name))
-        && !has_directive(
-            headers,
-            &["private", "no-cache", "no-store", "max-age", "s-maxage"],
-        )
-        && !headers.get_all(header::VARY).iter().any(|value| {
-            value.to_str().map_or(true, |value| {
-                value.split(',').any(|name| name.trim() == "*")
-            })
-        })
-        && ([
-            "text/html",
-            "text/plain",
-            "application/atom+xml",
-            "application/rss+xml",
-            "application/xml",
-            "text/xml",
-            "application/json",
-        ]
-        .iter()
-        .any(|kind| media_type.eq_ignore_ascii_case(kind))
-            || media_type.ends_with("+json"))
-}
 
 /// Bounded HTTP representation passed to custom serializers.
 #[derive(Debug, Serialize, Deserialize)]
@@ -100,8 +33,9 @@ impl ResponseCache {
     pub(crate) async fn capture(
         &self,
         response: Response,
+        session: Option<&Session>,
     ) -> laravel::Result<(Response, Option<CachedResponse>)> {
-        if !cacheable(&response) || !self.profile.should_cache_response(&response) {
+        if !self.profile.should_cache_response(&response) {
             return Ok((response, None));
         }
         let Some(length) = response.body().size_hint().exact() else {
@@ -134,9 +68,10 @@ impl ResponseCache {
             created: laravel::now().timestamp().as_second(),
         };
         for replacer in &self.replacers {
-            replacer.prepare(&mut cached.body)?;
+            replacer.prepare(&mut cached, session)?;
         }
         cached.body_changed(&bytes);
+        cached.remove_cookies();
         Ok((
             Response::from_http(http::Response::from_parts(parts, Body::from(bytes))),
             Some(cached),
@@ -175,21 +110,32 @@ impl ResponseCache {
         Ok(admitted)
     }
 
-    pub(crate) fn restore(&self, mut cached: CachedResponse) -> laravel::Result<Response> {
+    pub(crate) fn restore(
+        &self,
+        mut cached: CachedResponse,
+        session: Option<&Session>,
+    ) -> laravel::Result<Response> {
         let original = cached.body.clone();
         for replacer in &self.replacers {
-            replacer.replace(&mut cached.body)?;
+            replacer.replace(&mut cached, session)?;
         }
         cached.body_changed(&original);
+        cached.remove_cookies();
         cached.into_response()
     }
 }
 
 impl CachedResponse {
+    fn remove_cookies(&mut self) {
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case(header::SET_COOKIE.as_str()));
+    }
+
     pub(crate) fn body_changed(&mut self, original: &[u8]) {
         if self.body != original {
-            self.headers
-                .retain(|(name, _)| name != "etag" && name != "content-length");
+            self.headers.retain(|(name, _)| {
+                !name.eq_ignore_ascii_case("etag") && !name.eq_ignore_ascii_case("content-length")
+            });
         }
     }
     pub(crate) fn into_response(self) -> laravel::Result<Response> {

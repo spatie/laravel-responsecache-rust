@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{Config, events::*, extensions::*};
 
-/// Public-response middleware and an invalidation handle for one application namespace.
+/// Profile-driven response middleware and invalidation for one application namespace.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct ResponseCache {
@@ -16,6 +16,7 @@ pub struct ResponseCache {
     pub(crate) hasher: Arc<dyn RequestHasher>,
     pub(crate) replacers: Vec<Arc<dyn Replacer>>,
     pub(crate) serializer: Arc<dyn Serializer>,
+    pub(crate) route_lifetime: Option<Duration>,
 }
 
 const GENERATION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -34,20 +35,21 @@ impl ResponseCache {
     pub fn from_config(config: Config) -> Self {
         Self {
             namespace: format!(
-                "responsecache:v2:{:x}",
+                "responsecache:v3:{:x}",
                 Sha256::digest(config.namespace.as_bytes())
             ),
             config,
             profile: Arc::new(CacheAllSuccessfulGetRequests),
             hasher: Arc::new(DefaultHasher),
-            replacers: Vec::new(),
+            replacers: vec![Arc::new(crate::replacers::CsrfTokenReplacer)],
             serializer: Arc::new(JsonSerializer),
+            route_lifetime: None,
         }
     }
 
     /// Set the TTL. Zero bypasses reads and writes.
     pub fn lifetime(mut self, lifetime: Duration) -> Self {
-        self.config.lifetime = lifetime;
+        self.route_lifetime = Some(lifetime);
         self
     }
     /// Serve stale responses during this grace period while the framework refreshes them.
@@ -96,6 +98,11 @@ impl ResponseCache {
     /// Append an ordered response replacer.
     pub fn replacer(mut self, replacer: impl Replacer) -> Self {
         self.replacers.push(Arc::new(replacer));
+        self
+    }
+    /// Replace the entire replacer chain, including the default CSRF token replacer.
+    pub fn replacers(mut self, replacers: Vec<Arc<dyn Replacer>>) -> Self {
+        self.replacers = replacers;
         self
     }
     /// Use an application-owned response serializer.
@@ -163,9 +170,11 @@ impl ResponseCache {
         store: &Repository,
     ) -> laravel::Result<String> {
         let url = self.normalized_url(&request.full_url());
+        let hash = self.hash_for(request).await?;
         let mut generations = vec![
             self.generation(store, "all").await?,
             self.generation(store, &format!("url:{url}")).await?,
+            self.generation(store, &format!("request:{hash}")).await?,
         ];
         let mut tags = self.config.tags.clone();
         tags.sort();
@@ -177,9 +186,20 @@ impl ResponseCache {
             "{}:{}:{}",
             self.namespace,
             generations.join(":"),
-            self.hasher
-                .hash(request, &url, &self.profile.suffix(request))
+            hash
         ))
+    }
+
+    /// Hash a native request using this handle's hasher, normalized URL and suffix.
+    /// Requires an application context when the profile resolves authentication.
+    pub async fn hash_for(&self, request: &Request) -> laravel::Result<String> {
+        let suffix = match request.extension::<CacheNameSuffix>() {
+            Some(suffix) => suffix.0.clone(),
+            None => self.profile.suffix(request).await?,
+        };
+        Ok(self
+            .hasher
+            .hash(request, &self.normalized_url(&request.full_url()), &suffix))
     }
 
     async fn invalidate(&self, scopes: Vec<String>) -> laravel::Result<()> {
@@ -211,9 +231,29 @@ impl ResponseCache {
     pub async fn clear(&self) -> laravel::Result<()> {
         self.invalidate(vec!["all".into()]).await
     }
-    /// Invalidate all representations of an absolute URL, including headers and suffixes.
+    /// Invalidate every method, user suffix and tag partition of a URL.
+    /// Relative URLs resolve against the native application's configured URL.
     pub async fn forget(&self, url: &str) -> laravel::Result<()> {
-        self.invalidate(vec![format!("url:{}", self.normalized_url(url))])
+        self.forget_urls(&[url]).await
+    }
+    /// Invalidate multiple relative or absolute URLs in one operation.
+    pub async fn forget_urls(&self, urls: &[&str]) -> laravel::Result<()> {
+        let base = url::Url::parse(&laravel::config().app.url)?;
+        let scopes = urls
+            .iter()
+            .map(|url| {
+                Ok(format!(
+                    "url:{}",
+                    self.normalized_url(base.join(url)?.as_str())
+                ))
+            })
+            .collect::<laravel::Result<Vec<_>>>()?;
+        self.invalidate(scopes).await
+    }
+    /// Invalidate just this request's method, custom hasher inputs and suffix across tags.
+    /// A synthetic request may carry `CacheNameSuffix` to select another user's partition.
+    pub async fn forget_request(&self, request: &Request) -> laravel::Result<()> {
+        self.invalidate(vec![format!("request:{}", self.hash_for(request).await?)])
             .await
     }
     /// Invalidate responses containing any of the supplied tags. Empty tags do nothing.

@@ -22,7 +22,9 @@ Migration execution is the application's responsibility. All app processes and i
 must use the same store, prefix, and response namespace. Do not use failover or read-replica stores.
 
 For shared configuration, container overrides, and the clear command, install `service_provider()`
-and attach `CacheResponse` to selected stateless routes. See [configuration and hooks](configuration-and-hooks.md).
+and attach `CacheResponse::new()` to selected routes. Use the native web group for sessions
+and CSRF protection; put authorization and other hit-time policies outside the cache.
+See [configuration and hooks](configuration-and-hooks.md).
 The provider uses `spatie-laravel-package-tools`, pinned to a reviewed Git revision.
 Dependencies are public. CI uses `SPATIE_GITHUB_TOKEN` only when that optional secret is set.
 Never put credentials in Cargo.toml or Cargo.lock. Publishing to crates.io is disabled.

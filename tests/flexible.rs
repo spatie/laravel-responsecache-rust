@@ -107,4 +107,8 @@ async fn flexible_caching_respects_admission_and_preserves_uncacheable_responses
         response.assert_header("set-cookie", "keep=me");
         assert_eq!(response.text(), expected);
     }
+    let hit = app.get("/private").await;
+    hit.assert_header_missing("set-cookie")
+        .assert_header("x-cache-status", "HIT");
+    assert_eq!(hit.text(), "1");
 }

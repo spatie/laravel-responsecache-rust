@@ -3,12 +3,12 @@ title: Usage
 weight: 4
 ---
 
-## Register public routes
+## Register routes
 
-Create one cache handle for a set of related pages and feeds. Clones use the same named
-framework cache store and namespace. Use `routing.routes` to register a stateless group.
-Keep session/auth middleware and forms outside it. Authenticate first when request guards
-are in use; middleware inside a cache hit will not run.
+Create one cache handle for related responses. Clones use the same named framework cache
+store and namespace. Use `routing.routes` for stateless routes or `routing.web` for native
+sessions and CSRF protection. Authentication and authorization must run before the cache;
+middleware inside a cache hit will not run.
 
 ```rust
 use std::time::Duration;
@@ -29,19 +29,26 @@ let cache = ResponseCache::new("database", "blog")
 
 Attach `cache.clone()` to a route or `route.middleware(cache.clone()).group(...)`.
 The README has an executable application example. Path exclusions use the framework's
-`Request::resembles` matching. Query exclusions decode names and detect bracketed parameters;
-`preview` and `ogimage` are always excluded by default. An excluded request neither reads nor writes
-the cache. A zero lifetime disables both operations.
+`Request::resembles` matching. Query exclusions decode names and detect bracketed parameters.
+An excluded request neither reads nor writes the cache. A zero lifetime disables both operations.
 
-For a per-response veto return `Cache-Control: no-store`. Do not put per-user information,
-forms, or tokens in public responses, even if the request initially had no cookie. Responses
-with session extensions or `Set-Cookie` are passed through untouched. The session-enabled
-web group always creates a CSRF token and emits a session cookie, so it cannot be shared.
-The package does not replace CSRF tokens or remove session cookies. Custom replacers only
-run for otherwise eligible public bodies; they cannot enable caching of session routes.
+The default profile caches non-AJAX GETs with status 200–399 and text or JSON content types.
+It partitions authenticated users using the native user type and ID; all guests share a
+partition. Session cookies do not create separate entries. Customize the profile's suffix
+when guest output depends on other state, such as a shopping cart. Put private/session-specific
+values other than CSRF tokens behind a suitable suffix, replacer or uncached route.
 
-Framework `View` responses carry non-serializable view metadata in their extensions.
-For a cacheable public template, render explicitly into a response:
+The default `CsrfTokenReplacer` replaces every native session token occurrence before storage
+and restores the current session's token on hits, including stale hits. The initial response
+retains its body, cookies and extensions. Stored responses strip `Set-Cookie`; outer native
+session middleware still issues current cookies on hits. Changed bodies lose ETag and
+Content-Length. This does not replace the framework's CSRF validation middleware.
+
+Use `DoNotCacheResponse` before the cache to bypass reads and writes. It can also run inside
+the cache to veto storage of a miss, but it cannot affect an existing hit. `Cache-Control:
+no-store` is not a veto: profiles decide whether those responses are eligible.
+
+Views can use the same middleware. To render explicitly:
 
 ```rust
 use laravel::http::Response;
@@ -52,8 +59,7 @@ async fn index() -> laravel::Result<Response> {
 # let _ = index;
 ```
 
-This keeps the real view engine while caching only the rendered HTTP representation.
-Session-dependent templates must stay uncached.
+Only the rendered HTTP representation is stored, not arbitrary view metadata in extensions.
 
 ## Invalidate after writes
 
@@ -93,22 +99,28 @@ and the same namespace for all representations that a content change must invali
 
 ## Response and key boundaries
 
-The default limit is 2 MiB. Unknown-length streams, bodies with trailers, oversized bodies,
-responses with extensions, errors, redirects, 206 responses, and downloads bypass storage.
-Eligible responses retain status, every header value, and body bytes. Serialization is binary-safe
-through the framework's JSON-backed repository; it does not interpret HTML or UTF-8 body bytes.
+The default limit is 2 MiB. Unknown-length streams, bodies with trailers and oversized bodies
+bypass storage. Eligible responses retain status, header values other than cookies, and body
+bytes. Serialization is binary-safe through the framework repository. Arbitrary response
+extensions are not serializable and are not restored on hits.
 
-Content types are HTML, plain text, JSON, XML, Atom, and RSS, with optional charset parameters.
-Explicit freshness directives, `Age`, and `Expires` bypass storage rather than replay incorrect
-freshness metadata. Put edge header policy outside this middleware so it runs again on hits,
-but never use that policy to strip cookies from a form response.
+The default profile accepts `text/*`, `/json` and `+json` content types, including charset
+parameters. Use a custom profile for XML feeds served as `application/atom+xml` or
+`application/rss+xml`, binary responses or non-GET methods. Headers such as Cache-Control,
+Age and Expires do not override the profile. Put downstream freshness policy outside the
+cache so it runs again on hits.
 
-All raw query parameters and all request headers participate in a length-framed SHA-256 key.
-Repeated header values and absent/empty values stay distinct. Query order, duplicates, tracking
-parameters, host, scheme, port, and negotiation headers cannot silently collapse together.
-The cache cannot infer output dependencies on IP, time, random values, service bindings, or
-custom extensions. Only select routes whose output can safely be shared for these keyed inputs.
-Use an explicit app namespace change or `clear` when deploying changed representations.
+The default length-framed SHA-256 key includes URL, HTTP method and profile suffix. Scheme,
+host, port, raw query order and duplicates remain distinct after removing configured ignored
+query keys. Headers and cookies are not included. Supply a custom hasher for language or
+other header-dependent output. The cache cannot infer dependencies on IP, time, randomness,
+service bindings or custom extensions. Clear the namespace when deploying changed representations.
+
+There is no terminable middleware hook in framework 0.1.0: the cache captures the final inner
+pipeline response, not changes made by outer middleware after it returns. Keep representation
+changes inside the cache and hit-time policies outside it. Ordinary entry read/decode failures
+are reported through the framework and treated as misses. Metadata, write, serialization,
+replacer, body-read and synchronous flexible-cache failures propagate as framework errors.
 
 Cloud edge cache control and purge calls are separate application concerns. This package
 does not call Cloudflare, enqueue jobs, or register production schedules. Its optional
@@ -122,10 +134,16 @@ Global tags in `Config` are included alongside route tags. `clear()` invalidates
 partition in the namespace. Native repositories do not expose tags, so this package rotates
 tag generations through the existing repository instead of introducing another cache backend.
 
-`forget("https://example.test/posts/42").await?` invalidates all header and profile-suffix
-representations of that exact URL. Use the same scheme, origin, raw query order, and namespace
-as incoming requests. Configured ignored query keys are removed from invalidation URLs too.
-Use `clear_tags` for groups of URLs rather than wildcard URL scans.
+`forget("/posts/42").await?` invalidates all methods, suffixes and tag partitions of that URL.
+Relative URLs resolve against the native application's configured URL. Absolute URLs must
+use the same origin and raw query as incoming requests. Ignored query keys are removed too.
+`forget_urls(&["/posts/42", "/"]).await?` handles several URLs. Use `clear_tags` for groups
+instead of wildcard URL scans.
+
+`forget_request(&request).await?` invalidates only the given request's method, hasher inputs
+and suffix, across tags. `hash_for(&request).await?` exposes the same identity. A synthetic
+native request can carry `extensions::CacheNameSuffix(String)` to override the profile suffix,
+for example when invalidating a specific user's entry without an authenticated request.
 
 ## Flexible caching
 
@@ -143,6 +161,8 @@ The response is fresh for 60 seconds, then stale for another 300. During grace, 
 repository returns the old response and refreshes it under its own lock in a framework
 background task. Beyond grace, the request waits for a new response. Clear operations also
 isolate in-flight refreshes in their old generation. This is process-local background work,
-not a durable job. All the ordinary safety checks, hooks and admission rules still apply.
+not a durable job. Profiles, hooks, body limits and admission rules still apply.
 An ineligible synchronous result is returned unchanged and not stored. A rejected background
 refresh leaves the old response until expiry and the framework reports the rejected refresh.
+Do not rely on background refresh to persist session mutations: the outer session middleware
+may already have saved the session before background work finishes.

@@ -37,8 +37,11 @@ CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks
 
 Integration tests create real framework applications and disposable SQLite databases. They send
 requests through the actual middleware/router, not a simulated request wrapper. They cover guest
-caching, expiry, invalidation isolation, authentication/session/CSRF bypass, request key distinctions,
-unsafe response exclusions, and binary response replay. They need no production credentials or services.
+caching, expiry, invalidation isolation, native per-user partitions, request key distinctions,
+custom response policies and binary replay. Session form tests rotate CSRF tokens, check fresh
+and stale hits, and submit through the native CSRF middleware with both valid and old tokens.
+They verify guest sessions share markup without sharing tokens and targeted invalidation preserves
+other users' entries. They need no production credentials or services.
 The hook suite adapts upstream profile, hasher, tagging, command, replacer, minimum-request,
 and debug-header cases. It also tests native event fakes and actual container overrides through
 HTTP requests. Flexible-cache tests coordinate background refreshes and check fresh, stale,

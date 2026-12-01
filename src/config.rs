@@ -25,7 +25,7 @@ pub struct Config {
     pub excluded_paths: Vec<String>,
     /// Decoded query keys that bypass caching.
     pub excluded_query_parameters: Vec<String>,
-    /// Opt-in query keys omitted from identity; empty by default for safety.
+    /// Query keys omitted from identity. Defaults to common tracking parameters.
     pub ignored_query_parameters: Vec<String>,
     /// Additional request headers that bypass caching.
     pub excluded_request_headers: Vec<HeaderName>,
@@ -49,9 +49,21 @@ impl Default for Config {
             grace: None,
             max_body_bytes: 2 * 1024 * 1024,
             excluded_paths: Vec::new(),
-            excluded_query_parameters: vec!["ogimage".into(), "preview".into()],
-            ignored_query_parameters: Vec::new(),
-            excluded_request_headers: Vec::new(),
+            excluded_query_parameters: Vec::new(),
+            ignored_query_parameters: [
+                "utm_source",
+                "utm_medium",
+                "utm_campaign",
+                "utm_term",
+                "utm_content",
+                "gclid",
+                "fbclid",
+            ]
+            .map(String::from)
+            .to_vec(),
+            excluded_request_headers: ["x-livewire", "x-livewire-navigate", "x-inertia"]
+                .map(HeaderName::from_static)
+                .to_vec(),
             bypass: None,
             tags: Vec::new(),
             minimum_requests: MinimumRequests::default(),

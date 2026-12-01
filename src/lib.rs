@@ -8,6 +8,7 @@ mod response;
 
 pub mod events;
 pub mod extensions;
+pub mod replacers;
 
 pub use cache::ResponseCache;
 pub use config::{Config, DebugHeaders, MinimumRequests, service_provider};

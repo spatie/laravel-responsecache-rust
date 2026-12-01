@@ -1,9 +1,10 @@
-# Cache public HTTP responses safely
+# Cache HTTP responses with configurable profiles
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/spatie/laravel-responsecache-rust/ci.yml?branch=main&style=flat-square)](https://github.com/spatie/laravel-responsecache-rust/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](https://github.com/spatie/laravel-responsecache-rust/blob/main/LICENSE.md)
 
-Cache public HTML and feeds through framework middleware and named cache stores.
+Cache HTTP responses through framework middleware and named cache stores, with per-user
+partitions and CSRF token replacement for session-enabled pages.
 Install from Git or a local checkout. The package is not published to crates.io.
 
 ## Support us
@@ -55,38 +56,38 @@ After a content transaction commits, call `cache.clear().await?` inside the appl
 This invalidates all responses in `public-pages`, including feeds, without flushing unrelated
 cache entries, rate limits, or locks. Edge-cache headers and purge jobs stay app-owned.
 
-## Safety contract
+## Cache policy
 
-Only attach this middleware to explicitly public, stateless routes registered with
-`routing.routes`, not the session-enabled `routing.web` group. Keep login, registration,
-password reset, search, community, testimonial, and all other forms outside that group.
-It bypasses requests with any cookie, authentication, session, body, conditional/range header,
-AJAX/Livewire/Inertia header, or `preview`/`ogimage` query key. Authentication middleware must
-run before this cache, never inside it.
+The default profile caches non-AJAX GET requests with successful or redirect responses and
+text or JSON content types. Authenticated users have separate entries; guests share entries.
+The default replacer stores a CSRF placeholder and restores the current native session's token
+on hits. Stored responses never replay `Set-Cookie`; outer session middleware issues fresh cookies.
 
-Responses must be successful, bounded HTML, text, JSON, XML, Atom, or RSS. Session-bearing,
-cookie-setting, private, no-store, no-cache, partial, redirect, download, unknown-length streamed,
-and extension-bearing responses are not stored. Neither are responses with explicit freshness
-headers (`Age`, `Expires`, `max-age`, `s-maxage`), which require downstream age accounting.
-The middleware never strips cookies or replaces CSRF tokens. It cannot recognize a manually
-embedded secret in otherwise public HTML; public-route selection remains the application's responsibility.
+Profiles own request and response eligibility. Custom profiles can cache other methods,
+content types and status codes. Cookies, session state, private/no-store headers and response
+extensions do not impose a second, hidden eligibility policy. Configure exclusions or use
+`DoNotCacheResponse` when a route must remain uncached. Put authentication, authorization,
+sessions and other work required on hits before the cache middleware.
 
-Keys preserve origin including scheme and port, raw path/query including order and duplicate
-parameters, and every request header including repeated values. Tracking parameters are not
-discarded. This trades some hit rate for avoiding shared responses across different inputs.
-Protect forwarded headers with the framework's trusted-proxy/host configuration.
+The default hasher includes the URL, method and profile suffix, not request headers or cookies.
+Common tracking query keys are ignored. Supply a custom hasher for content that varies by
+language or other headers, and a custom suffix for application-specific partitions. Protect
+forwarded headers with the framework's trusted-proxy/host configuration.
 
-Cache/backend and body-read errors propagate as framework errors. Do not use a memoized,
-read-replica, or failover cache for invalidation-sensitive responses; all processes must read
-the same authoritative store and prefix. See the [usage guide](docs/usage.md) for configuration.
+Bodies must be bounded and no larger than the configured limit; unknown-length streams and
+trailers bypass storage. Only status, headers and body are replayed, not arbitrary response
+extensions. Ordinary cache-entry read/decode errors are reported and treated as misses. Other
+cache/backend, replacer and body-read errors propagate. Use the same authoritative store and
+prefix in all processes; do not use memoized, read-replica or failover
+stores for invalidation-sensitive responses. See the [usage guide](docs/usage.md).
 
 ## Configuration and hooks
 
 - `service_provider()` registers typed `Config`, environment defaults, a lazy `ResponseCache`, and `responsecache:clear` through package-tools.
-- `CacheResponse` middleware resolves that service, including application container overrides. Middleware placement remains explicit.
-- Explicit `ResponseCache` handles support route lifetimes, tags, exclusions, and opt-in ignored tracking keys.
+- `CacheResponse::new()` resolves that service, including application container overrides, and supports route lifetimes and tags.
+- Explicit `ResponseCache` handles support route lifetimes, tags, exclusions, and configurable ignored tracking keys.
 - `CacheProfile`, `RequestHasher`, `Replacer`, and `Serializer` are application-owned extension traits.
-- `clear()`, `forget(absolute_url)`, and `clear_tags()` invalidate without flushing other application data.
+- `clear()`, `forget(url)`, `forget_urls()`, `forget_request()` and `clear_tags()` invalidate without flushing other application data.
 - Native events report hits, misses, and clear success or failure. Optional debug headers use the framework clock.
 - Admission counters keep one-off pages out of the cache. Flexible caching serves stale responses during a native background refresh.
 

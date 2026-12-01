@@ -29,7 +29,7 @@ let app = Application::configure()
         routing.routes(|route| {
             route.get("/", || async {
                 Response::new("<h1>Blog</h1>").with_header("content-type", "text/html")
-            }).middleware(CacheResponse);
+            }).middleware(CacheResponse::new());
         });
     })
     .create();
@@ -46,7 +46,8 @@ let app = Application::configure()
 - `grace` for optional flexible caching and `max_body_bytes` for bounded collection.
 - `excluded_paths`, `excluded_query_parameters`, and `excluded_request_headers`.
 - `bypass` for an exact typed header/value pair. Its value is omitted from debug output.
-- `ignored_query_parameters`. Empty by default; opt in only when a key cannot change output.
+- `ignored_query_parameters`, defaulting to `utm_source`, `utm_medium`, `utm_campaign`,
+  `utm_term`, `utm_content`, `gclid` and `fbclid`. Set an empty vector to include every key.
 - `tags` for global invalidation groups.
 - `minimum_requests` with `count`, fixed-window `lifetime`, and optional separate `store`.
 - Optional `DebugHeaders` with configurable status, age, time and key names. Keys are exposed
@@ -72,17 +73,21 @@ operation reads process environment variables at request time.
 
 Use the traits in `spatie_responsecache::extensions`:
 
-- `CacheProfile` selects requests and responses, enablement, lifetime, and a public variant suffix.
+- `CacheProfile` selects requests and responses, enablement, lifetime, and an asynchronous
+  suffix. The default suffix resolves the native authenticated user identity, or empty for guests.
 - `RequestHasher` controls request identity. `DefaultHasher` includes the supplied URL, suffix,
-  HTTP method, and every header value, with length framing to prevent ambiguous concatenations.
-- `Replacer` transforms a stored body copy with `prepare` and restores it on hits with `replace`.
-  Replacers run in registration order. Changed bodies lose ETag and Content-Length. The initial
-  response keeps its original body and headers. Cookies are never stripped to force eligibility.
+  and HTTP method, with length framing to prevent ambiguous concatenations. It ignores headers.
+- `Replacer` transforms a stored `CachedResponse` copy with `prepare` and restores it on hits
+  with `replace`. Both receive the current `Option<&laravel::session::Session>` and can modify
+  status, headers and binary body. Replacers run in registration order. Changed bodies lose
+  ETag and Content-Length. The initial response keeps its original body and headers.
+- `replacers::CsrfTokenReplacer` is installed by default. `.replacer(...)` appends a hook;
+  `.replacers(Vec<Arc<dyn Replacer>>)` replaces the complete chain, including that default.
 - `Serializer` encodes and decodes a typed `CachedResponse` snapshot stored in the framework
   repository. `JsonSerializer` is binary-safe. Preserve all snapshot fields, including the
   representation ID and storage time.
 
-For example, use a short-lived policy on public news routes:
+For example, use a short-lived policy on news routes:
 
 ```rust
 use std::time::Duration;
@@ -94,7 +99,13 @@ struct NewsProfile;
 
 impl CacheProfile for NewsProfile {
     fn should_cache_request(&self, request: &Request) -> bool {
-        !request.resembles("news/drafts/*")
+        spatie_responsecache::extensions::CacheAllSuccessfulGetRequests
+            .should_cache_request(request) && !request.resembles("news/drafts/*")
+    }
+
+    fn should_cache_response(&self, response: &laravel::http::Response) -> bool {
+        spatie_responsecache::extensions::CacheAllSuccessfulGetRequests
+            .should_cache_response(response)
     }
 
     fn lifetime(&self, _: &Request, _: Duration) -> Duration {
@@ -123,13 +134,18 @@ let app = Application::configure()
 ```
 
 The middleware and command resolve the same overridden `ResponseCache`. Explicit per-route
-handles remain independent of that binding.
+handles remain independent of that binding. `CacheResponse::new().lifetime(duration).tags(["news"])`
+adds route tags and overrides even the profile's lifetime. `.flexible(grace)` enables stale refresh.
 
-Safety checks are not profile options. Authentication, sessions, cookies, partial requests,
-unbounded streams and private response headers always bypass caching. `DoNotCacheResponse`
-must run before the cache middleware to veto both reads and writes. For a handler veto, return
-`Cache-Control: no-store`. Keep all response-changing middleware inside the cache so the
-stored representation is the final one; policies that must run on hits belong outside it.
+Profiles own request/response policy; the base trait's eligibility methods accept everything.
+Delegate to `CacheAllSuccessfulGetRequests` when extending its GET/text/JSON policy, as above.
+Config exclusions still apply: Livewire and Inertia headers are excluded by default, but replaceable
+through `excluded_request_headers`. Zero lifetime disables caching. Bounded-body and trailer
+constraints remain in effect for every profile.
+
+`DoNotCacheResponse` before the cache vetoes reads and writes. Inside the cache it vetoes storing
+a miss. Keep response-changing middleware inside the cache; authorization, session middleware
+and policies that must run on hits belong outside it.
 
 ## Events and invalidation commands
 

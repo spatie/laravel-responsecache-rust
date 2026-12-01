@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.99"
 publish = false
 authors = ["Freek Van der Herten <freek@spatie.be>"]
-description = "Cache public HTTP responses safely"
+description = "Cache HTTP responses with configurable profiles"
 license = "MIT"
 repository = "https://github.com/spatie/laravel-responsecache-rust"
 readme = "README.md"
@@ -20,7 +20,9 @@ name = "spatie_responsecache"
 spatie-laravel-package-tools = { git = "https://github.com/spatie/laravel-package-tools-rust", rev = "f5a00d0986f79b9270a9269739f67baa942b23e1" }
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
+futures-util = "0.3"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
+laravel-http = { package = "laravel-rust-http", version = "=0.1.0", default-features = false }
 axum = { version = "0.8", default-features = false }
 http = "1"
 http-body-util = "0.1"
@@ -30,7 +32,6 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-futures-util = "0.3"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite", "minijinja"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 tempfile = "3"

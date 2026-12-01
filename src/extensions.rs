@@ -2,24 +2,29 @@
 
 use std::{fmt::Debug, time::Duration};
 
+use futures_util::future::BoxFuture;
 use laravel::http::{Request, Response};
+use laravel::session::Session;
 use sha2::{Digest, Sha256};
 
 pub use crate::response::CachedResponse;
 
-/// Select which otherwise safe public responses to cache.
-///
-/// Safety exclusions (sessions, cookies, authentication, streams) cannot be relaxed.
+/// Native request extension overriding the profile's suffix for this request.
+#[derive(Clone, Debug)]
+pub struct CacheNameSuffix(pub String);
+
+/// Decide which requests and responses to cache, their lifetime, and their partition.
+/// Custom profiles own their policy, including non-GET methods and private responses.
 pub trait CacheProfile: Debug + Send + Sync + 'static {
     /// Whether caching is enabled for this request.
     fn enabled(&self, _request: &Request) -> bool {
         true
     }
-    /// Additional request eligibility checks.
+    /// Request eligibility checks.
     fn should_cache_request(&self, _request: &Request) -> bool {
         true
     }
-    /// Additional response eligibility checks.
+    /// Response eligibility checks.
     fn should_cache_response(&self, _response: &Response) -> bool {
         true
     }
@@ -27,16 +32,39 @@ pub trait CacheProfile: Debug + Send + Sync + 'static {
     fn lifetime(&self, _request: &Request, configured: Duration) -> Duration {
         configured
     }
-    /// Partition public representations, for example by application locale.
-    fn suffix(&self, _request: &Request) -> String {
-        String::new()
+    /// Partition by the native authenticated user identity, or an empty guest suffix.
+    /// Override to share entries or add application-specific partitions.
+    fn suffix<'a>(&'a self, request: &'a Request) -> BoxFuture<'a, laravel::Result<String>> {
+        Box::pin(async move {
+            laravel::resolve::<dyn laravel_http::http::identity::Identify>()
+                .await?
+                .user_key(request)
+                .await
+                .map(Option::unwrap_or_default)
+        })
     }
 }
 
-/// Cache all eligible successful public GET responses.
+/// Cache non-AJAX GETs whose response is successful or a redirect and text or JSON.
 #[derive(Debug)]
 pub struct CacheAllSuccessfulGetRequests;
-impl CacheProfile for CacheAllSuccessfulGetRequests {}
+impl CacheProfile for CacheAllSuccessfulGetRequests {
+    fn should_cache_request(&self, request: &Request) -> bool {
+        request.method() == http::Method::GET && !request.ajax()
+    }
+
+    fn should_cache_response(&self, response: &Response) -> bool {
+        let content_type = response
+            .headers()
+            .get(http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        (response.status().is_success() || response.status().is_redirection())
+            && (content_type.starts_with("text/")
+                || content_type.contains("/json")
+                || content_type.contains("+json"))
+    }
+}
 
 /// Customize request identity. Implementations must include all output-varying inputs.
 pub trait RequestHasher: Debug + Send + Sync + 'static {
@@ -44,7 +72,8 @@ pub trait RequestHasher: Debug + Send + Sync + 'static {
     fn hash(&self, request: &Request, url: &str, suffix: &str) -> String;
 }
 
-/// Length-framed SHA-256 over the URL, method, suffix and every header value.
+/// Length-framed SHA-256 over the normalized URL, method, and profile suffix.
+/// Cookies and headers do not partition entries. Override for header-dependent content.
 #[derive(Debug)]
 pub struct DefaultHasher;
 
@@ -54,15 +83,6 @@ impl RequestHasher for DefaultHasher {
         hash_field(&mut hash, url.as_bytes());
         hash_field(&mut hash, request.method().as_str().as_bytes());
         hash_field(&mut hash, suffix.as_bytes());
-        let mut names: Vec<_> = request.headers().keys().collect();
-        names.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-        for name in names {
-            hash_field(&mut hash, name.as_str().as_bytes());
-            hash.update((request.headers().get_all(name).iter().count() as u64).to_be_bytes());
-            for value in request.headers().get_all(name) {
-                hash_field(&mut hash, value.as_bytes());
-            }
-        }
         format!("{:x}", hash.finalize())
     }
 }
@@ -74,13 +94,21 @@ fn hash_field(hash: &mut Sha256, bytes: &[u8]) {
 
 /// Transform a stored copy and restore dynamic content on hits.
 ///
-/// Only bounded public bodies reach this hook. Session/CSRF forms remain uncached.
-/// Changed bodies lose ETag and Content-Length automatically.
+/// Hooks receive the whole serializable representation and the current native session.
+/// Changed bodies lose ETag and Content-Length automatically; cookies are never stored.
 pub trait Replacer: Debug + Send + Sync + 'static {
     /// Replace dynamic content with a placeholder before storage.
-    fn prepare(&self, body: &mut Vec<u8>) -> laravel::Result<()>;
+    fn prepare(
+        &self,
+        response: &mut CachedResponse,
+        session: Option<&Session>,
+    ) -> laravel::Result<()>;
     /// Restore dynamic content before serving a cache hit.
-    fn replace(&self, body: &mut Vec<u8>) -> laravel::Result<()>;
+    fn replace(
+        &self,
+        response: &mut CachedResponse,
+        session: Option<&Session>,
+    ) -> laravel::Result<()>;
 }
 
 /// Customize the wire encoding stored through the framework repository.

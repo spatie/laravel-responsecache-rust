@@ -5,10 +5,12 @@ use std::{
 };
 
 use laravel::http::{Next, Request, Response};
+use laravel::session::Session;
 
 use crate::{
     ResponseCache,
     events::{CacheMissed, ResponseCacheHit},
+    middleware::CacheVeto,
     response::{Admissions, CachedResponse},
 };
 
@@ -35,6 +37,12 @@ impl ResponseCache {
         let original = Arc::new(Mutex::new(None));
         let fresh = original.clone();
         let cache = self.clone();
+        let session = request.extension::<Session>().cloned();
+        let refresh_session = session.clone();
+        let veto = request
+            .extension::<CacheVeto>()
+            .cloned()
+            .unwrap_or_default();
         let owned_key = key.to_owned();
         let result = store
             .flexible(
@@ -43,7 +51,11 @@ impl ResponseCache {
                 durations.0.saturating_add(durations.1),
                 move || async move {
                     let response = next.run(request).await;
-                    let (response, cached) = cache.capture(response).await?;
+                    let (response, cached) = if veto.is_set() {
+                        (response, None)
+                    } else {
+                        cache.capture(response, refresh_session.as_ref()).await?
+                    };
                     let id = cached.as_ref().map(|cached| cached.id.clone());
                     *fresh
                         .lock()
@@ -93,7 +105,7 @@ impl ResponseCache {
         let hit = fresh.is_none();
         let mut response = match fresh {
             Some(response) => response,
-            None => self.restore(cached)?,
+            None => self.restore(cached, session.as_ref())?,
         };
         self.debug_headers(&mut response, key, created, hit)?;
         if hit {

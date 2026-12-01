@@ -256,20 +256,19 @@ async fn clear_preserves_coordination_metadata_and_other_namespaces() {
 }
 
 #[tokio::test]
-async fn bypasses_sensitive_requests_without_reading_or_populating_public_cache() {
-    let f = Fixture::new(ResponseCache::new("database", "blog")).await;
+async fn configured_exclusions_and_default_ajax_bypass_reads_and_writes() {
+    let f = Fixture::new(
+        ResponseCache::new("database", "blog")
+            .exclude_query_parameter("ogimage")
+            .exclude_query_parameter("preview"),
+    )
+    .await;
     let public = f.app.get("/page").await.text();
     for (header, value) in [
-        ("cookie", "session=alice"),
-        ("authorization", "Bearer alice"),
         ("x-requested-with", "XMLHttpRequest"),
         ("x-inertia", "true"),
         ("x-livewire", "1"),
         ("x-livewire-navigate", ""),
-        ("range", "bytes=1-3"),
-        ("if-none-match", "\"etag\""),
-        ("cache-control", "no-cache"),
-        ("cache-control", "no-store"),
     ] {
         let first = f.app.get("/page").header(header, value).await;
         let second = f.app.get("/page").header(header, value).await;
@@ -302,7 +301,7 @@ async fn bypasses_sensitive_requests_without_reading_or_populating_public_cache(
 }
 
 #[tokio::test]
-async fn bypasses_non_gets_and_get_bodies() {
+async fn default_profile_bypasses_non_gets_but_does_not_partition_get_bodies() {
     let f = Fixture::new(ResponseCache::new("database", "blog")).await;
     for method in [Method::POST, Method::PUT, Method::DELETE, Method::HEAD] {
         let first = f.app.request(method.clone(), "/page").await;
@@ -311,28 +310,13 @@ async fn bypasses_non_gets_and_get_bodies() {
     }
     let first = f.app.get("/page").body("left").await;
     let second = f.app.get("/page").body("left").await;
-    assert_ne!(first.header("x-render"), second.header("x-render"));
+    assert_eq!(first.header("x-render"), second.header("x-render"));
 }
 
 #[tokio::test]
-async fn unsafe_responses_are_returned_unchanged_and_never_stored() {
+async fn default_profile_rejects_errors_and_images_and_streams_are_not_buffered() {
     let f = Fixture::new(ResponseCache::new("database", "blog")).await;
-    for case in [
-        "cookie",
-        "private",
-        "no-store",
-        "no-cache",
-        "expired",
-        "vary",
-        "csrf",
-        "attachment",
-        "redirect",
-        "partial",
-        "error",
-        "image",
-        "extension",
-        "stream",
-    ] {
+    for case in ["error", "image", "stream"] {
         let uri = format!("/page?case={case}");
         let first = f.app.get(&uri).await;
         let second = f.app.get(&uri).await;
@@ -342,9 +326,6 @@ async fn unsafe_responses_are_returned_unchanged_and_never_stored() {
             "{case}"
         );
         assert_eq!(first.status(), second.status(), "{case}");
-        if case == "cookie" {
-            first.assert_header("set-cookie", "secret=alice");
-        }
         if case == "stream" {
             assert!(first.text().starts_with("stream "));
         }
@@ -356,7 +337,7 @@ async fn unsafe_responses_are_returned_unchanged_and_never_stored() {
 }
 
 #[tokio::test]
-async fn distinguishes_origin_port_query_order_duplicates_and_representation_headers() {
+async fn distinguishes_urls_but_ignores_default_tracking_parameters_and_headers() {
     let f = Fixture::new(ResponseCache::new("database", "blog")).await;
     let uris = [
         "https://localhost/page?a=12&b=3",
@@ -367,8 +348,6 @@ async fn distinguishes_origin_port_query_order_duplicates_and_representation_hea
         "https://localhost/page?b=3&a=12",
         "https://localhost/page?a=12&a=3",
         "https://localhost/page?a=3&a=12",
-        "https://localhost/page?a=12&utm_source=left",
-        "https://localhost/page?a=12&utm_source=right",
     ];
     for (index, uri) in uris.iter().enumerate() {
         let expected = (index + 1).to_string();
@@ -379,7 +358,14 @@ async fn distinguishes_origin_port_query_order_duplicates_and_representation_hea
             .assert_header("x-render", &expected);
         f.app.get(uri).await.assert_header("x-render", &expected);
     }
-    for (index, (name, value)) in [
+    for uri in [
+        "https://localhost/page?a=12&b=3&utm_source=left",
+        "https://localhost/page?a=12&b=3&utm_source=right",
+    ] {
+        f.app.get(uri).await.assert_header("x-render", "1");
+    }
+    f.app.get("/page").await.assert_header("x-render", "9");
+    for (name, value) in [
         ("accept", "text/html"),
         ("accept", "application/json"),
         ("accept-language", "nl-BE"),
@@ -388,19 +374,17 @@ async fn distinguishes_origin_port_query_order_duplicates_and_representation_hea
         ("x-custom-variant", "ab"),
     ]
     .iter()
-    .enumerate()
     {
-        let expected = (uris.len() + index + 1).to_string();
         f.app
             .get("/page")
             .header(name, value)
             .await
-            .assert_header("x-render", &expected);
+            .assert_header("x-render", "9");
         f.app
             .get("/page")
             .header(name, value)
             .await
-            .assert_header("x-render", &expected);
+            .assert_header("x-render", "9");
     }
 }
 
@@ -421,7 +405,7 @@ async fn form_path_exclusions_and_custom_preview_parameters_bypass_both_directio
 }
 
 #[tokio::test]
-async fn session_csrf_forms_never_share_tokens_or_remove_cookies() {
+async fn cached_session_forms_receive_the_current_token_and_native_cookies() {
     let f = Fixture::new(ResponseCache::new("database", "blog")).await;
     let first = f.app.get("/session/form").await;
     let second = f.app.get("/session/form").await;
@@ -438,7 +422,7 @@ struct User {
 }
 
 #[tokio::test]
-async fn authenticated_requests_neither_read_nor_write_guest_entries() {
+async fn authenticated_requests_reuse_their_partition_without_reading_guest_entries() {
     let f = Fixture::new(ResponseCache::new("database", "blog")).await;
     let public = f.app.get("/page").await.text();
     let user = User {
@@ -450,12 +434,29 @@ async fn authenticated_requests_neither_read_nor_write_guest_entries() {
     let second = f.app.get("/page").acting_as(&user).await;
     first.assert_ok();
     second.assert_ok();
-    assert_ne!(first.header("x-render"), second.header("x-render"));
+    assert_eq!(first.header("x-render"), second.header("x-render"));
+    let other = User {
+        id: 18,
+        ..user.clone()
+    };
+    let third = f.app.get("/page").acting_as(&other).await;
+    assert_ne!(first.header("x-render"), third.header("x-render"));
+    assert_eq!(
+        f.app
+            .get("/page")
+            .acting_as(&other)
+            .await
+            .header("x-render"),
+        third.header("x-render")
+    );
     assert_eq!(f.app.get("/page").await.text(), public);
 }
 
 #[tokio::test]
 async fn replays_binary_feed_status_and_repeated_headers_through_the_real_router() {
+    #[derive(Debug)]
+    struct FeedProfile;
+    impl spatie_responsecache::extensions::CacheProfile for FeedProfile {}
     let directory = tempfile::tempdir().unwrap();
     let count = Arc::new(AtomicUsize::new(0));
     let renders = count.clone();
@@ -483,7 +484,11 @@ async fn replays_binary_feed_status_and_repeated_headers_through_the_real_router
                             .append("x-binary", HeaderValue::from_bytes(&[0x80, 0xff]).unwrap());
                         response
                     })
-                    .middleware(ResponseCache::new("memory", "feeds").max_body_bytes(4));
+                    .middleware(
+                        ResponseCache::new("memory", "feeds")
+                            .profile(FeedProfile)
+                            .max_body_bytes(4),
+                    );
             });
         })
         .create();
