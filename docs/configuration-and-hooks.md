@@ -14,7 +14,7 @@ use laravel::{Application, http::Response};
 use spatie_responsecache::{CacheResponse, Config, service_provider};
 
 let app = Application::configure()
-#   .replace_env(laravel::config::Env::default())
+#   .for_testing(env!("CARGO_MANIFEST_DIR"))
     .with_providers(|providers| {
         providers.add(service_provider());
     })
@@ -146,7 +146,7 @@ use spatie_responsecache::{ResponseCache, service_provider};
 
 let cache = ResponseCache::new("memory", "news");
 let app = Application::configure()
-#   .replace_env(laravel::config::Env::default())
+#   .for_testing(env!("CARGO_MANIFEST_DIR"))
     .with_providers(|providers| { providers.add(service_provider()); })
     .with_services(move |services| { services.instance(cache); })
     .create();
