@@ -152,6 +152,46 @@ and suffix, across tags. `hash_for(&request).await?` exposes the same identity. 
 native request can carry `extensions::CacheNameSuffix(String)` to override the profile suffix,
 for example when invalidating a specific user's entry without an authenticated request.
 
+Both `clear_tags` and `forget_urls` borrow slices of `String` or `&str`. Pass a `Vec<String>`
+by reference without mapping it to another collection. Empty collections need an explicit
+element type, such as `Vec::<String>::new()`. For example, after publishing posts:
+
+```rust
+# use laravel::{Application, http::Response, testing::MakesHttpRequests};
+# use spatie_responsecache::ResponseCache;
+# let directory = tempfile::tempdir()?;
+# let cache = ResponseCache::new("memory", "news").tags(["posts"]);
+# let middleware = cache.clone();
+# let app = Application::configure().for_testing(directory.path())
+#     .with_routing(move |routing, _| {
+#         routing.routes(move |route| {
+#             let renders = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+#             route.get("/posts/{id}", move || async move {
+#                 let number = renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+#                 Response::new(number.to_string()).with_header("content-type", "text/html")
+#             }).middleware(middleware);
+#         });
+#     }).create();
+# tokio::runtime::Runtime::new()?.block_on(async {
+# app.get("/posts/42").await.assert_ok().assert_see("1");
+# app.get("/posts/42").await.assert_ok().assert_see("1");
+# app.scope(async || {
+let tags = vec![String::from("posts")];
+cache.clear_tags(&tags).await?;
+# Ok::<(), laravel::Error>(())
+# }).await?;
+# app.get("/posts/42").await.assert_ok().assert_see("2");
+# app.scope(async || {
+let urls = vec![String::from("/posts/42")];
+cache.forget_urls(&urls).await?;
+# Ok::<(), laravel::Error>(())
+# }).await?;
+# app.get("/posts/42").await.assert_ok().assert_see("3");
+# Ok::<(), laravel::Error>(())
+# })?;
+# Ok::<(), laravel::Error>(())
+```
+
 ## Flexible caching
 
 ```rust

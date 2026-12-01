@@ -34,7 +34,7 @@ fn configured(
             providers.add(service_provider());
         })
         .with_config(move |app, _| {
-            app.set(config.clone());
+            app.set(config);
         })
         .with_routing(move |routing, config| {
             let cache = customize(ResponseCache::from_config(
@@ -140,7 +140,7 @@ async fn tags_invalidate_any_matching_tag_without_flushing_unrelated_entries() {
             .await
             .unwrap();
         ResponseCache::new("memory", "tags")
-            .clear_tags(&["shared"])
+            .clear_tags(&[String::from("missing"), String::from("shared")])
             .await
             .unwrap();
         assert_eq!(
@@ -333,7 +333,7 @@ impl Replacer for TokenReplacer {
         response: &mut CachedResponse,
         _: Option<&laravel::session::Session>,
     ) -> laravel::Result<()> {
-        response.body = String::from_utf8(response.body.clone())?
+        response.body = std::str::from_utf8(&response.body)?
             .replace("TOKEN", "PLACEHOLDER")
             .into_bytes();
         response
@@ -346,7 +346,7 @@ impl Replacer for TokenReplacer {
         response: &mut CachedResponse,
         _: Option<&laravel::session::Session>,
     ) -> laravel::Result<()> {
-        response.body = String::from_utf8(response.body.clone())?
+        response.body = std::str::from_utf8(&response.body)?
             .replace("PLACEHOLDER", "FRESH")
             .into_bytes();
         response.status = 202;

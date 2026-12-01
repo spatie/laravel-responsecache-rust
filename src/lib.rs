@@ -4,6 +4,7 @@ mod cache;
 mod config;
 mod flexible;
 mod middleware;
+mod provider;
 mod response;
 
 pub mod events;
@@ -11,8 +12,9 @@ pub mod extensions;
 pub mod replacers;
 
 pub use cache::ResponseCache;
-pub use config::{Config, DebugHeaders, MinimumRequests, service_provider};
+pub use config::{Config, DebugHeaders, MinimumRequests};
 pub use middleware::{CacheResponse, DoNotCacheResponse};
+pub use provider::service_provider;
 
 #[cfg(doctest)]
 mod guide {

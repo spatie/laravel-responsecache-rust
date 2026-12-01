@@ -20,6 +20,7 @@ Requires Rust 1.99 or newer and `laravel-rust =0.1.0`. Use a local path dependen
 ```toml
 [dependencies]
 spatie-laravel-responsecache = { path = "../laravel-responsecache-rust" }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
 ```
 
 ## Usage
@@ -28,33 +29,37 @@ spatie-laravel-responsecache = { path = "../laravel-responsecache-rust" }
 # use laravel::testing::MakesHttpRequests;
 # let directory = tempfile::tempdir()?;
 use laravel::{Application, http::Response};
-use spatie_responsecache::ResponseCache;
+use spatie_responsecache::{CacheResponse, service_provider};
 
-let cache = ResponseCache::new("memory", "public-pages");
-let middleware = cache.clone();
 let app = Application::configure()
 #   .for_testing(directory.path())
-    .with_routing(move |routing, _| {
-        routing.routes(move |route| {
-            route.get("/", || async {
+    .with_providers(|providers| {
+        providers.add(service_provider());
+    })
+    .with_routing(|routing, _| {
+        routing.routes(|route| {
+#           let renders = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            route.get("/", move || async move {
+#               let number = renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                 Response::new("<h1>Blog</h1>").with_header("content-type", "text/html")
-            }).middleware(middleware);
+#                   .with_header("x-render", number.to_string())
+            }).middleware(CacheResponse::new());
         });
     })
     .create();
 # tokio::runtime::Runtime::new()?.block_on(async {
-# app.get("/").await.assert_ok().assert_see("Blog");
-# app.get("/").await.assert_ok().assert_see("Blog");
-# app.scope(async || cache.clear().await).await
+# app.get("/").await.assert_ok().assert_see("Blog").assert_header("x-render", "1");
+# app.get("/").await.assert_ok().assert_see("Blog").assert_header("x-render", "1");
+# app.scope(async || laravel::resolve::<spatie_responsecache::ResponseCache>().await?.clear().await).await
 # })?;
 # Ok::<(), laravel::Error>(())
 ```
 
-Use a shared database or Redis store in a multi-process application. Select it by name
-instead of `memory`; enable the corresponding feature on the application's framework dependency.
-After a content transaction commits, call `cache.clear().await?` inside the application context.
-This invalidates all responses in `public-pages`, including feeds, without flushing unrelated
-cache entries, rate limits, or locks. Edge-cache headers and purge jobs stay app-owned.
+- The provider registers defaults, a lazy cache service and `responsecache:clear`. It does not install global middleware.
+- Select a shared database or Redis store in typed `Config` for multi-process applications. Enable its feature on the framework dependency.
+- Resolve `ResponseCache` inside the application context and call `clear().await?` after a content transaction commits. This leaves unrelated entries, rate limits and locks intact.
+- Use `ResponseCache::new(store, namespace)` as middleware when a route needs an independent handle.
+- Edge-cache headers and purge jobs stay app-owned.
 
 ## Cache policy
 

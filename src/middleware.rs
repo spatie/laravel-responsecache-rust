@@ -69,7 +69,7 @@ impl Middleware for CacheResponse {
         if let Some(grace) = self.grace {
             cache = cache.flexible(grace);
         }
-        cache.tags(self.tags.clone()).handle(request, next).await
+        cache.tags(&self.tags).handle(request, next).await
     }
 }
 

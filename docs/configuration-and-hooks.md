@@ -114,7 +114,27 @@ impl CacheProfile for NewsProfile {
 }
 
 let cache = ResponseCache::new("memory", "news").profile(NewsProfile);
-# assert!(format!("{cache:?}").contains("NewsProfile"));
+# use laravel::{Application, http::Response, testing::MakesHttpRequests};
+# let directory = tempfile::tempdir()?;
+# let app = Application::configure().for_testing(directory.path())
+#     .with_routing(move |routing, _| {
+#         routing.routes(move |route| {
+#             let renders = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+#             route.get("/news/{*path}", move || async move {
+#                 let number = renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+#                 Response::new(number.to_string()).with_header("content-type", "text/html")
+#             }).middleware(cache);
+#         });
+#     }).create();
+# tokio::runtime::Runtime::new()?.block_on(async {
+#     assert_eq!(app.get("/news/latest").await.text(), "1");
+#     assert_eq!(app.get("/news/latest").await.text(), "1");
+#     assert_eq!(app.get("/news/drafts/42").await.text(), "2");
+#     assert_eq!(app.get("/news/drafts/42").await.text(), "3");
+#     app.travel(Duration::from_secs(31));
+#     assert_eq!(app.get("/news/latest").await.text(), "4");
+# });
+# Ok::<(), laravel::Error>(())
 ```
 
 Chain `.hasher(...)`, `.replacer(...)`, and `.serializer(...)` on the same handle. To use
@@ -128,7 +148,7 @@ let cache = ResponseCache::new("memory", "news");
 let app = Application::configure()
 #   .replace_env(laravel::config::Env::default())
     .with_providers(|providers| { providers.add(service_provider()); })
-    .with_services(move |services| { services.instance(cache.clone()); })
+    .with_services(move |services| { services.instance(cache); })
     .create();
 # assert!(app.config().get::<spatie_responsecache::Config>().is_some());
 ```
@@ -158,6 +178,7 @@ to assert dispatches without building another event bus.
 With the provider installed, the native command supports:
 
 - `responsecache:clear` to invalidate the configured namespace.
+- `responsecache:clear --url /posts/42` for a URL relative to the application's configured URL.
 - `responsecache:clear --url https://example.test/posts/42` for all representations of a URL.
 - `responsecache:clear --tag posts --tag homepage` for any matching tags.
 
