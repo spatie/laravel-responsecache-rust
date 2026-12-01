@@ -14,3 +14,4 @@ All notable changes to `spatie-laravel-responsecache` will be documented in this
 - Add per-route middleware lifetimes and tags, explicit suffixes and request-specific invalidation.
 - Hash URL, method and suffix by default, with configurable tracking-key exclusions.
 - Keep bounded-body collection and stream/trailer bypasses.
+- Report ordinary cache-entry read/decode failures and regenerate the response.

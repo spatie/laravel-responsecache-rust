@@ -118,8 +118,9 @@ service bindings or custom extensions. Clear the namespace when deploying change
 
 There is no terminable middleware hook in framework 0.1.0: the cache captures the final inner
 pipeline response, not changes made by outer middleware after it returns. Keep representation
-changes inside the cache and hit-time policies outside it. Cache, serialization, replacer and
-body-read failures propagate as framework errors.
+changes inside the cache and hit-time policies outside it. Ordinary entry read/decode failures
+are reported through the framework and treated as misses. Metadata, write, serialization,
+replacer, body-read and synchronous flexible-cache failures propagate as framework errors.
 
 Cloud edge cache control and purge calls are separate application concerns. This package
 does not call Cloudflare, enqueue jobs, or register production schedules. Its optional

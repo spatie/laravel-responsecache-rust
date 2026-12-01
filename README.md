@@ -76,8 +76,9 @@ forwarded headers with the framework's trusted-proxy/host configuration.
 
 Bodies must be bounded and no larger than the configured limit; unknown-length streams and
 trailers bypass storage. Only status, headers and body are replayed, not arbitrary response
-extensions. Cache/backend and body-read errors propagate as framework errors. Use the same
-authoritative store and prefix in all processes; do not use memoized, read-replica or failover
+extensions. Ordinary cache-entry read/decode errors are reported and treated as misses. Other
+cache/backend, replacer and body-read errors propagate. Use the same authoritative store and
+prefix in all processes; do not use memoized, read-replica or failover
 stores for invalidation-sensitive responses. See the [usage guide](docs/usage.md).
 
 ## Configuration and hooks

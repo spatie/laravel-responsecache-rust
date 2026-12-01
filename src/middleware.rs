@@ -11,11 +11,7 @@ use laravel::{
     session::Session,
 };
 
-use crate::{
-    ResponseCache,
-    events::*,
-    response::{Admissions, CachedResponse},
-};
+use crate::{ResponseCache, events::*, response::Admissions};
 
 /// Explicitly bypass cache reads and writes. Install before the cache middleware.
 #[derive(Clone, Debug)]
@@ -184,8 +180,19 @@ impl Middleware for ResponseCache {
                 .handle_flexible(request, next, &key, (lifetime, grace), admissions)
                 .await;
         }
-        if let Some(bytes) = store.get::<Vec<u8>>(&key).await? {
-            let cached: CachedResponse = self.serializer.deserialize(&bytes)?;
+        let cached = async {
+            store
+                .get::<Vec<u8>>(&key)
+                .await?
+                .map(|bytes| self.serializer.deserialize(&bytes))
+                .transpose()
+        }
+        .await
+        .unwrap_or_else(|error| {
+            laravel::report(error);
+            None
+        });
+        if let Some(cached) = cached {
             let created = cached.created;
             let mut response = self.restore(cached, session.as_ref())?;
             self.debug_headers(&mut response, &key, created, true)?;

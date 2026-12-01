@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -386,6 +386,36 @@ async fn custom_serializer_and_replacer_change_only_the_stored_copy_and_hits() {
         .assert_header("x-replacer", "prepared");
     assert_eq!(hit.text(), "render 1: FRESH");
     assert_eq!(app.get("/page").await.text(), "render 1: FRESH");
+}
+
+#[tokio::test]
+async fn unreadable_cached_responses_are_reported_then_replaced_by_a_fresh_response() {
+    #[derive(Debug)]
+    struct InitiallyUnreadable(AtomicBool);
+    impl Serializer for InitiallyUnreadable {
+        fn serialize(&self, response: &CachedResponse) -> laravel::Result<Vec<u8>> {
+            JsonSerializer.serialize(response)
+        }
+        fn deserialize(&self, bytes: &[u8]) -> laravel::Result<CachedResponse> {
+            if self.0.swap(false, Ordering::SeqCst) {
+                return Err(std::io::Error::other("unreadable cached response").into());
+            }
+            JsonSerializer.deserialize(bytes)
+        }
+    }
+
+    let app = configured(Config::default(), |cache| {
+        cache.serializer(InitiallyUnreadable(AtomicBool::new(true)))
+    });
+    let first = app.get("/page").await;
+    first.assert_ok().assert_nothing_reported();
+    assert_eq!(first.text(), "render 1: TOKEN");
+    let recovered = app.get("/page").await;
+    recovered.assert_ok().assert_reported::<std::io::Error>();
+    assert_eq!(recovered.text(), "render 2: TOKEN");
+    let hit = app.get("/page").await;
+    hit.assert_ok().assert_nothing_reported();
+    assert_eq!(hit.text(), "render 2: TOKEN");
 }
 
 #[tokio::test]
