@@ -1,6 +1,6 @@
 //! Flexible-cache cases adapted from FlexibleResponseCacheTest and MinimumRequestsTest.
 
-use laravel::{Application, config::Env, http::Response, testing::MakesHttpRequests};
+use laravel::{Application, http::Response, testing::MakesHttpRequests};
 use spatie_responsecache::{Config, DebugHeaders, MinimumRequests, ResponseCache};
 use std::{
     sync::{
@@ -19,7 +19,7 @@ async fn serves_stale_during_one_native_background_refresh_then_expires() {
     let count = Arc::new(AtomicUsize::new(0));
     let renders = count.clone();
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(move |routing, _| {
             routing.routes(move |route| {
                 route
@@ -67,7 +67,7 @@ async fn serves_stale_during_one_native_background_refresh_then_expires() {
 #[tokio::test]
 async fn flexible_caching_respects_admission_and_preserves_uncacheable_responses() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(|routing, _| {
             routing.routes(|route| {
                 for (path, private) in [("/public", false), ("/private", true)] {

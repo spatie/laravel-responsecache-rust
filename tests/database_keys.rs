@@ -10,7 +10,7 @@ use std::{
 
 use laravel::{
     Application,
-    config::{Env, cache::DatabaseStore, database::ConnectionConfig},
+    config::{cache::DatabaseStore, database::ConnectionConfig},
     http::{Request, Response},
     testing::MakesHttpRequests,
 };
@@ -51,7 +51,6 @@ async fn database_keys_fit(connection: ConnectionConfig) {
         let finish = release.clone();
         let app = Application::configure()
             .for_testing(env!("CARGO_MANIFEST_DIR"))
-            .replace_env(Env::default())
             .with_config(move |config, _| {
                 config.database.default = "keys".into();
                 config.database.add_connection("keys", database);

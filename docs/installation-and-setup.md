@@ -4,11 +4,11 @@ weight: 3
 ---
 
 Requires Rust 1.99 or newer. Install Rust using [rustup](https://rustup.rs/).
-Install version 0.1.0 from crates.io:
+Install version 0.1.1 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-responsecache = "0.1.0"
+spatie-laravel-responsecache = "0.1.1"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
 

@@ -11,7 +11,6 @@ use std::{
 
 use laravel::{
     Application,
-    config::Env,
     http::{Request, Response},
     testing::{MakesConsoleRequests, MakesHttpRequests},
 };
@@ -29,7 +28,8 @@ fn configured(
     customize: impl Fn(ResponseCache) -> ResponseCache + Send + Sync + 'static,
 ) -> Application {
     Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("APP_DEBUG", "false")
         .with_providers(|providers| {
             providers.add(service_provider());
         })
@@ -115,7 +115,7 @@ async fn url_command_preserves_other_urls_and_all_header_variants(app: Applicati
 #[tokio::test]
 async fn tags_invalidate_any_matching_tag_without_flushing_unrelated_entries() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(|routing, _| {
             routing.routes(|route| {
                 for (path, tags) in [("/first", vec!["foo", "shared"]), ("/second", vec!["bar"])] {
@@ -422,7 +422,7 @@ async fn unreadable_cached_responses_are_reported_then_replaced_by_a_fresh_respo
 async fn no_cache_middleware_is_ordered_before_response_cache() {
     let count = Arc::new(AtomicUsize::new(0));
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(move |routing, _| {
             routing.routes(move |route| {
                 route
@@ -442,11 +442,12 @@ async fn no_cache_middleware_is_ordered_before_response_cache() {
 #[tokio::test]
 async fn provider_reads_environment_and_preserves_application_binding_overrides() {
     let app = Application::configure()
-        .replace_env(Env::from_iter([
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
             ("RESPONSE_CACHE_ENABLED", "false"),
             ("RESPONSE_CACHE_LIFETIME", "43"),
             ("RESPONSE_CACHE_TAG", "global"),
-        ]))
+        ])
         .with_providers(|providers| {
             providers.add(service_provider());
         })
@@ -501,7 +502,7 @@ async fn overlapping_cache_middleware_counts_each_request_once() {
         ..Config::default()
     });
     let app = Application::configure()
-        .replace_env(Env::default())
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(move |routing, _| {
             routing.routes(move |route| {
                 let count = Arc::new(AtomicUsize::new(0));

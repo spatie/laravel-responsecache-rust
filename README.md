@@ -52,6 +52,8 @@ cargo add spatie-laravel-responsecache
 
 ## Testing
 
+Create integration applications with `Application::configure().for_testing(...)`. Add scenario settings with `with_env` or `with_envs`; `replace_env` would discard the isolated test defaults.
+
 ```sh
 cargo test --locked --all-targets --all-features
 cargo test --locked --doc --all-features

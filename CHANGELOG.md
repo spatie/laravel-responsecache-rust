@@ -4,6 +4,12 @@ All notable changes to `spatie-laravel-responsecache` will be documented in this
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-01
+
+- Preserve isolated framework defaults in HTTP, database and flexible-cache tests and executable guides with `for_testing` and additive environment overrides.
+
+## 0.1.0
+
 - Rename the Cargo package, retaining the `spatie_responsecache` library name.
 - Add native provider setup, typed configuration, scoped clear commands and events.
 - Add profiles, hashers, typed serializers, response replacers, URL and tag invalidation.
