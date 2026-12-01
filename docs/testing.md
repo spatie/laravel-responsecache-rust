@@ -62,5 +62,5 @@ The hook suite adapts upstream profile, hasher, tagging, command, replacer, mini
 and debug-header cases. It also tests native event fakes and actual container overrides through
 HTTP requests. Flexible-cache tests coordinate background refreshes and check fresh, stale,
 expired, and ineligible responses. No model or job is owned by this package.
-Cargo's registry packaging cannot resolve the unpublished Git-only package-tools dependency.
-Use the pinned Git source or a local checkout. Publishing and deployments are not part of these checks.
+Version 0.1.0 and package-tools 0.1.0 are published on crates.io.
+Run `cargo package --locked` to verify a registry archive. Publishing and deployments are not part of these checks.

@@ -4,11 +4,11 @@ weight: 3
 ---
 
 Requires Rust 1.99 or newer. Install Rust using [rustup](https://rustup.rs/).
-The package is not published to crates.io. Add it by local path or a pinned Git revision:
+Install version 0.1.0 from crates.io:
 
 ```toml
 [dependencies]
-spatie-laravel-responsecache = { path = "../laravel-responsecache-rust" }
+spatie-laravel-responsecache = "0.1.0"
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite"] }
 ```
 
@@ -25,6 +25,6 @@ For shared configuration, container overrides, and the clear command, install `s
 and attach `CacheResponse::new()` to selected routes. Use the native web group for sessions
 and CSRF protection; put authorization and other hit-time policies outside the cache.
 See [configuration and hooks](configuration-and-hooks.md).
-The provider uses `spatie-laravel-package-tools`, pinned to a reviewed Git revision.
-Dependencies are public. CI uses `SPATIE_GITHUB_TOKEN` only when that optional secret is set.
-Never put credentials in Cargo.toml or Cargo.lock. Publishing to crates.io is disabled.
+The provider uses `spatie-laravel-package-tools` 0.1.0 from crates.io.
+No GitHub token is required to install the dependencies.
+Never put credentials in Cargo.toml or Cargo.lock.
