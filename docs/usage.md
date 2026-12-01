@@ -116,6 +116,13 @@ query keys. Headers and cookies are not included. Supply a custom hasher for lan
 other header-dependent output. The cache cannot infer dependencies on IP, time, randomness,
 service bindings or custom extensions. Clear the namespace when deploying changed representations.
 
+Stored response and generation-metadata keys are SHA-256 digests with a short prefix, always
+78 ASCII bytes regardless of tag count, namespace length or custom hasher output. Admission
+counters use 87 bytes; native flexible-cache metadata uses up to 103 bytes. For a database
+store with `VARCHAR(255)` keys, keep the application's cache prefix at most 152 bytes so all
+of these keys fit. The v4 key namespace starts cold automatically when upgrading; existing
+entries expire normally without a schema change or whole-store flush.
+
 There is no terminable middleware hook in framework 0.1.0: the cache captures the final inner
 pipeline response, not changes made by outer middleware after it returns. Keep representation
 changes inside the cache and hit-time policies outside it. Ordinary entry read/decode failures

@@ -35,6 +35,22 @@ cargo audit
 
 CI runs stable checks on Linux, macOS and Windows, and the MSRV and audit checks on Linux. An audit requires access to the RustSec advisory database.
 
+Database jobs also run key-length regressions against MySQL 8.4 and MariaDB 11.8 using the
+native database cache store and `VARCHAR(255)` primary keys. SQLite runs the same cases with
+an explicit length constraint because SQLite does not enforce `VARCHAR` lengths. Cases
+include unprefixed and 152-byte-prefixed stores, tags, long custom hashes, admission counters
+and stale-refresh metadata and locks.
+
+To run the external database test locally, set `RESPONSE_CACHE_MYSQL_URL` to a disposable
+database, using `mysql://` for MySQL or `mariadb://` for MariaDB, then run:
+
+```sh
+cargo test --locked --test database_keys -- --include-ignored
+```
+
+The test creates and drops uniquely named tables. It is ignored in ordinary local test runs;
+the database CI jobs explicitly include it. Never point it at a production database.
+
 Integration tests create real framework applications and disposable SQLite databases. They send
 requests through the actual middleware/router, not a simulated request wrapper. They cover guest
 caching, expiry, invalidation isolation, native per-user partitions, request key distinctions,
