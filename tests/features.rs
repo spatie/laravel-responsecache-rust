@@ -99,17 +99,17 @@ async fn url_command_preserves_other_urls_and_all_header_variants(app: Applicati
     app.get("/first")
         .header("accept-language", "nl")
         .await
-        .assert_header("x-render", "2");
-    app.get("/second").await.assert_header("x-render", "3");
+        .assert_header("x-render", "1");
+    app.get("/second").await.assert_header("x-render", "2");
     app.command("responsecache:clear --url http://localhost/first")
         .await
         .assert_successful();
-    app.get("/second").await.assert_header("x-render", "3");
-    app.get("/first").await.assert_header("x-render", "4");
+    app.get("/second").await.assert_header("x-render", "2");
+    app.get("/first").await.assert_header("x-render", "3");
     app.get("/first")
         .header("accept-language", "nl")
         .await
-        .assert_header("x-render", "5");
+        .assert_header("x-render", "3");
 }
 
 #[tokio::test]
@@ -274,8 +274,11 @@ impl CacheProfile for ShortProfile {
     fn lifetime(&self, _: &Request, _: Duration) -> Duration {
         Duration::from_secs(7)
     }
-    fn suffix(&self, _: &Request) -> String {
-        "custom-profile".into()
+    fn suffix<'a>(
+        &'a self,
+        _: &'a Request,
+    ) -> futures_util::future::BoxFuture<'a, laravel::Result<String>> {
+        Box::pin(async { Ok("custom-profile".into()) })
     }
 }
 
@@ -325,16 +328,28 @@ async fn custom_profile_can_veto_an_otherwise_cacheable_response() {
 #[derive(Debug)]
 struct TokenReplacer;
 impl Replacer for TokenReplacer {
-    fn prepare(&self, body: &mut Vec<u8>) -> laravel::Result<()> {
-        *body = String::from_utf8(body.clone())?
+    fn prepare(
+        &self,
+        response: &mut CachedResponse,
+        _: Option<&laravel::session::Session>,
+    ) -> laravel::Result<()> {
+        response.body = String::from_utf8(response.body.clone())?
             .replace("TOKEN", "PLACEHOLDER")
             .into_bytes();
+        response
+            .headers
+            .push(("x-replacer".into(), b"prepared".to_vec()));
         Ok(())
     }
-    fn replace(&self, body: &mut Vec<u8>) -> laravel::Result<()> {
-        *body = String::from_utf8(body.clone())?
+    fn replace(
+        &self,
+        response: &mut CachedResponse,
+        _: Option<&laravel::session::Session>,
+    ) -> laravel::Result<()> {
+        response.body = String::from_utf8(response.body.clone())?
             .replace("PLACEHOLDER", "FRESH")
             .into_bytes();
+        response.status = 202;
         Ok(())
     }
 }
@@ -360,10 +375,15 @@ async fn custom_serializer_and_replacer_change_only_the_stored_copy_and_hits() {
         cache.replacer(TokenReplacer).serializer(ReverseSerializer)
     });
     let first = app.get("/page").await;
-    first.assert_header("etag", "original");
+    first
+        .assert_ok()
+        .assert_header("etag", "original")
+        .assert_header_missing("x-replacer");
     assert_eq!(first.text(), "render 1: TOKEN");
     let hit = app.get("/page").await;
-    hit.assert_header_missing("etag");
+    hit.assert_status(202)
+        .assert_header_missing("etag")
+        .assert_header("x-replacer", "prepared");
     assert_eq!(hit.text(), "render 1: FRESH");
     assert_eq!(app.get("/page").await.text(), "render 1: FRESH");
 }
@@ -415,7 +435,11 @@ async fn provider_reads_environment_and_preserves_application_binding_overrides(
                         Response::new(count.fetch_add(1, Ordering::SeqCst).to_string())
                             .with_header("content-type", "text/html")
                     })
-                    .middleware(spatie_responsecache::CacheResponse);
+                    .middleware(
+                        spatie_responsecache::CacheResponse::new()
+                            .lifetime(Duration::from_secs(3))
+                            .tags(["route"]),
+                    );
             });
         })
         .create();
@@ -429,6 +453,12 @@ async fn provider_reads_environment_and_preserves_application_binding_overrides(
     assert_eq!(app.get("/page").await.text(), "0");
     app.command("responsecache:clear").await.assert_successful();
     assert_eq!(app.get("/page").await.text(), "1");
+    app.travel(Duration::from_secs(4));
+    assert_eq!(app.get("/page").await.text(), "2");
+    app.command("responsecache:clear --tag route")
+        .await
+        .assert_successful();
+    assert_eq!(app.get("/page").await.text(), "3");
 }
 
 #[tokio::test]
@@ -488,8 +518,11 @@ async fn tag_command_uses_final_config_and_rejects_conflicting_selectors() {
 #[derive(Debug)]
 struct VariantProfile(Arc<AtomicUsize>);
 impl CacheProfile for VariantProfile {
-    fn suffix(&self, _: &Request) -> String {
-        self.0.load(Ordering::SeqCst).to_string()
+    fn suffix<'a>(
+        &'a self,
+        _: &'a Request,
+    ) -> futures_util::future::BoxFuture<'a, laravel::Result<String>> {
+        Box::pin(async { Ok(self.0.load(Ordering::SeqCst).to_string()) })
     }
 }
 

@@ -6,6 +6,11 @@ All notable changes to `spatie-laravel-responsecache` will be documented in this
 
 - Rename the Cargo package, retaining the `spatie_responsecache` library name.
 - Add native provider setup, typed configuration, scoped clear commands and events.
-- Add profiles, hashers, typed serializers, body replacers, URL and tag invalidation.
+- Add profiles, hashers, typed serializers, response replacers, URL and tag invalidation.
 - Add admission counters, configurable diagnostics and native flexible caching.
-- Preserve public-route, session, cookie, stream and response-header safety exclusions.
+- Let profiles control eligibility, including authenticated users, redirects and custom methods.
+- Partition by native user identity and replace session CSRF tokens on cache hits.
+- Strip cookies from stored responses while retaining the original response and native session cookies.
+- Add per-route middleware lifetimes and tags, explicit suffixes and request-specific invalidation.
+- Hash URL, method and suffix by default, with configurable tracking-key exclusions.
+- Keep bounded-body collection and stream/trailer bypasses.
