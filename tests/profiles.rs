@@ -213,7 +213,10 @@ async fn guest_sessions_share_markup_without_sharing_tokens_and_users_have_separ
     laravel::resolve::<ResponseCache>()
         .await
         .unwrap()
-        .forget_urls(&["/form", "http://localhost/flexible-form"])
+        .forget_urls(&[
+            String::from("/form"),
+            String::from("http://localhost/flexible-form"),
+        ])
         .await
         .unwrap();
     app.get("/form")

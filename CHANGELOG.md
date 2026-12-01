@@ -17,3 +17,7 @@ All notable changes to `spatie-laravel-responsecache` will be documented in this
 - Report ordinary cache-entry read/decode failures and regenerate the response.
 - Bound response and generation keys for database `VARCHAR(255)` columns, including prefixed,
   tagged, admission-counter and flexible-cache variants. Start a new v4 key namespace.
+- Accept borrowed `String` collections for URL and tag invalidation without conversion.
+- Separate provider/command registration from configuration, reuse typed defaults, and avoid
+  repeated URL normalization and unnecessary suffix/tag copies without changing stored keys.
+- Exercise provider setup, profile policy and invalidation in the executable guides.

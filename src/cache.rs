@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{borrow::Cow, sync::Arc, time::Duration};
 
 use laravel::{cache::Repository, http::Request};
 use sha2::{Digest, Sha256};
@@ -169,13 +169,13 @@ impl ResponseCache {
         store: &Repository,
     ) -> laravel::Result<String> {
         let url = self.normalized_url(&request.full_url());
-        let hash = self.hash_for(request).await?;
+        let hash = self.hash_url(request, &url).await?;
         let mut generations = vec![
             self.generation(store, "all").await?,
             self.generation(store, &format!("url:{url}")).await?,
             self.generation(store, &format!("request:{hash}")).await?,
         ];
-        let mut tags = self.config.tags.clone();
+        let mut tags: Vec<_> = self.config.tags.iter().collect();
         tags.sort();
         tags.dedup();
         for tag in tags {
@@ -191,14 +191,20 @@ impl ResponseCache {
 
     /// Hash a native request using this handle's hasher, normalized URL and suffix.
     /// Requires an application context when the profile resolves authentication.
+    ///
+    /// # Errors
+    /// Returns the profile's suffix-resolution error, unless `CacheNameSuffix` overrides it.
     pub async fn hash_for(&self, request: &Request) -> laravel::Result<String> {
+        self.hash_url(request, &self.normalized_url(&request.full_url()))
+            .await
+    }
+
+    async fn hash_url(&self, request: &Request, url: &str) -> laravel::Result<String> {
         let suffix = match request.extension::<CacheNameSuffix>() {
-            Some(suffix) => suffix.0.clone(),
-            None => self.profile.suffix(request).await?,
+            Some(suffix) => Cow::Borrowed(suffix.0.as_str()),
+            None => Cow::Owned(self.profile.suffix(request).await?),
         };
-        Ok(self
-            .hasher
-            .hash(request, &self.normalized_url(&request.full_url()), &suffix))
+        Ok(self.hasher.hash(request, url, &suffix))
     }
 
     async fn invalidate(&self, scopes: Vec<String>) -> laravel::Result<()> {
@@ -227,23 +233,33 @@ impl ResponseCache {
 
     /// Invalidate this entire namespace without flushing unrelated values or locks.
     /// In-flight writers retain their old generation. Requires an application context.
+    ///
+    /// # Errors
+    /// Returns native store-resolution, cache-backend or event-listener errors.
     pub async fn clear(&self) -> laravel::Result<()> {
         self.invalidate(vec!["all".into()]).await
     }
     /// Invalidate every method, user suffix and tag partition of a URL.
     /// Relative URLs resolve against the native application's configured URL.
+    ///
+    /// # Errors
+    /// Returns URL parsing errors and the same invalidation errors as [`Self::clear`].
     pub async fn forget(&self, url: &str) -> laravel::Result<()> {
         self.forget_urls(&[url]).await
     }
     /// Invalidate multiple relative or absolute URLs in one operation.
-    pub async fn forget_urls(&self, urls: &[&str]) -> laravel::Result<()> {
+    /// Accepts borrowed slices of strings or string slices without converting collections.
+    ///
+    /// # Errors
+    /// Returns URL parsing errors before invalidation starts, or errors from [`Self::clear`].
+    pub async fn forget_urls(&self, urls: &[impl AsRef<str>]) -> laravel::Result<()> {
         let base = url::Url::parse(&laravel::config().app.url)?;
         let scopes = urls
             .iter()
             .map(|url| {
                 Ok(format!(
                     "url:{}",
-                    self.normalized_url(base.join(url)?.as_str())
+                    self.normalized_url(base.join(url.as_ref())?.as_str())
                 ))
             })
             .collect::<laravel::Result<Vec<_>>>()?;
@@ -251,14 +267,24 @@ impl ResponseCache {
     }
     /// Invalidate just this request's method, custom hasher inputs and suffix across tags.
     /// A synthetic request may carry `CacheNameSuffix` to select another user's partition.
+    ///
+    /// # Errors
+    /// Returns errors from [`Self::hash_for`] or [`Self::clear`].
     pub async fn forget_request(&self, request: &Request) -> laravel::Result<()> {
         self.invalidate(vec![format!("request:{}", self.hash_for(request).await?)])
             .await
     }
     /// Invalidate responses containing any of the supplied tags. Empty tags do nothing.
     /// Uses namespace generations because the native framework has no tagged repositories.
-    pub async fn clear_tags(&self, tags: &[&str]) -> laravel::Result<()> {
-        self.invalidate(tags.iter().map(|tag| format!("tag:{tag}")).collect())
-            .await
+    ///
+    /// # Errors
+    /// Returns the same invalidation errors as [`Self::clear`].
+    pub async fn clear_tags(&self, tags: &[impl AsRef<str>]) -> laravel::Result<()> {
+        self.invalidate(
+            tags.iter()
+                .map(|tag| format!("tag:{}", tag.as_ref()))
+                .collect(),
+        )
+        .await
     }
 }
