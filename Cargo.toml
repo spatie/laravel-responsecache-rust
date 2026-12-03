@@ -1,6 +1,6 @@
 [package]
 name = "spatie-laravel-responsecache"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.99"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
@@ -17,12 +17,12 @@ include = ["/src/", "/tests/*.rs", "/build.rs", "/docs/", "/README.md", "/LICENS
 name = "spatie_responsecache"
 
 [dependencies]
-spatie-laravel-package-tools = "0.1.0"
+spatie-laravel-package-tools = ">=0.1.0, <1.0"
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 futures-util = "0.3"
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false }
-laravel-http = { package = "laravel-rust-http", version = "=0.1.0", default-features = false }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false }
+laravel-http = { package = "laravel-rust-http", version = ">=0.1.0, <1.0", default-features = false }
 axum = { version = "0.8", default-features = false }
 http = "1"
 http-body-util = "0.1"
@@ -32,7 +32,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-sqlite", "database-mysql", "minijinja"] }
+laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false, features = ["database-sqlite", "database-mysql", "minijinja"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
