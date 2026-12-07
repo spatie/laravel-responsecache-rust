@@ -250,6 +250,10 @@ async fn explicit_suffix_overrides_profile_identity_and_tracking_keys_are_ignore
         .unwrap();
     assert_eq!(
         alice,
+        "c5c7f47940863ebedd04705f0157e2aac6f3ce29ef26b6be751570b51d0c80a5"
+    );
+    assert_eq!(
+        alice,
         cache
             .hash_for(&request("http://localhost/page?draft=1", "alice"))
             .await

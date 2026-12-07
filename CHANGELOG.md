@@ -2,6 +2,10 @@
 
 All notable changes to `spatie-laravel-responsecache` will be documented in this file.
 
+## 0.1.4 - 2026-12-07
+
+- Update http to 1.6 and sha2 to 0.11.3, preserving lowercase hexadecimal cache keys and request hashes.
+
 ## 0.1.2 - Unreleased
 
 - Allow Laravel Rust and package-tools releases below 1.0 while retaining the existing minimum versions.
