@@ -35,8 +35,8 @@ impl ResponseCache {
     pub fn from_config(config: Config) -> Self {
         Self {
             namespace: format!(
-                "responsecache:v4:{:x}",
-                Sha256::digest(config.namespace.as_bytes())
+                "responsecache:v4:{}",
+                hex::encode(Sha256::digest(config.namespace.as_bytes()))
             ),
             config,
             profile: Arc::new(CacheAllSuccessfulGetRequests),
@@ -143,8 +143,10 @@ impl ResponseCache {
 
     fn generation_key(&self, scope: &str) -> String {
         format!(
-            "responsecache:{:x}",
-            Sha256::digest(format!("{}:generation:{scope}", self.namespace).as_bytes())
+            "responsecache:{}",
+            hex::encode(Sha256::digest(
+                format!("{}:generation:{scope}", self.namespace).as_bytes()
+            ))
         )
     }
 
@@ -182,10 +184,10 @@ impl ResponseCache {
             generations.push(self.generation(store, &format!("tag:{tag}")).await?);
         }
         Ok(format!(
-            "responsecache:{:x}",
-            Sha256::digest(
+            "responsecache:{}",
+            hex::encode(Sha256::digest(
                 format!("{}:{}:{hash}", self.namespace, generations.join(":")).as_bytes()
-            )
+            ))
         ))
     }
 

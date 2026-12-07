@@ -83,7 +83,7 @@ impl RequestHasher for DefaultHasher {
         hash_field(&mut hash, url.as_bytes());
         hash_field(&mut hash, request.method().as_str().as_bytes());
         hash_field(&mut hash, suffix.as_bytes());
-        format!("{:x}", hash.finalize())
+        hex::encode(hash.finalize())
     }
 }
 
