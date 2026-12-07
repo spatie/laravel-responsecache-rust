@@ -24,7 +24,7 @@ futures-util = "0.3"
 laravel = { package = "laravel-rust", version = ">=0.1.0, <1.0", default-features = false }
 laravel-http = { package = "laravel-rust-http", version = ">=0.1.0, <1.0", default-features = false }
 axum = { version = "0.8", default-features = false }
-http = "1.6"
+http = "1"
 http-body-util = "0.1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11.3"
