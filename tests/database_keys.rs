@@ -116,11 +116,32 @@ async fn database_keys_fit(connection: ConnectionConfig) {
         app.scope(async || {
             let db = laravel::db::default_connection().unwrap();
             // SQLite doesn't enforce VARCHAR lengths, so keep the same limit there with CHECK.
-            db.query(laravel::db::sqlx::AssertSqlSafe(format!("CREATE TABLE {table} (`key` VARCHAR(255) PRIMARY KEY CHECK (LENGTH(`key`) <= 255), `value` MEDIUMTEXT NOT NULL, expiration DATETIME(6) NOT NULL)")))
-                .statement().await.unwrap();
-            db.query(laravel::db::sqlx::AssertSqlSafe(format!("CREATE TABLE {locks} (`key` VARCHAR(255) PRIMARY KEY CHECK (LENGTH(`key`) <= 255), owner VARCHAR(255) NOT NULL, expiration DATETIME(6) NOT NULL)")))
-                .statement().await.unwrap();
-        }).await;
+            db.schema()
+                .create(&table, |blueprint| {
+                    blueprint.string("key").primary();
+                    blueprint.medium_text("value");
+                    blueprint.date_time("expiration").precision(6);
+                    blueprint.check(
+                        format!("{table}_key_length"),
+                        laravel::db::raw!("LENGTH(`key`) <= 255"),
+                    );
+                })
+                .await
+                .unwrap();
+            db.schema()
+                .create(&locks, |blueprint| {
+                    blueprint.string("key").primary();
+                    blueprint.string("owner");
+                    blueprint.date_time("expiration").precision(6);
+                    blueprint.check(
+                        format!("{locks}_key_length"),
+                        laravel::db::raw!("LENGTH(`key`) <= 255"),
+                    );
+                })
+                .await
+                .unwrap();
+        })
+        .await;
 
         for path in ["/plain", "/long-hash", "/flexible"] {
             let first = app.get(path).await;
@@ -147,10 +168,8 @@ async fn database_keys_fit(connection: ConnectionConfig) {
             let db = laravel::db::default_connection().unwrap();
             for table in [&table, &locks] {
                 let maximum = db
-                    .query(laravel::db::sqlx::AssertSqlSafe(format!(
-                        "SELECT MAX(LENGTH(`key`)) FROM {table}"
-                    )))
-                    .scalar::<i64>()
+                    .table(table.as_str())
+                    .max::<i64>(laravel::db::raw!("LENGTH(`key`)"))
                     .await
                     .unwrap()
                     .unwrap();
@@ -174,12 +193,7 @@ async fn database_keys_fit(connection: ConnectionConfig) {
         app.scope(async || {
             let db = laravel::db::default_connection().unwrap();
             for table in [&table, &locks] {
-                db.query(laravel::db::sqlx::AssertSqlSafe(format!(
-                    "DROP TABLE {table}"
-                )))
-                .statement()
-                .await
-                .unwrap();
+                db.schema().drop(table).await.unwrap();
             }
         })
         .await;
@@ -189,11 +203,10 @@ async fn database_keys_fit(connection: ConnectionConfig) {
 #[tokio::test]
 async fn sqlite_database_keys_fit_varchar_255_with_prefixes_tags_and_refresh_locks() {
     let directory = tempfile::tempdir().unwrap();
-    database_keys_fit(ConnectionConfig::sqlite(
-        laravel::db::sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(directory.path().join("keys.sqlite"))
-            .create_if_missing(true),
-    ))
+    database_keys_fit(ConnectionConfig::new(format!(
+        "sqlite://{}?mode=rwc",
+        directory.path().join("keys.sqlite").display()
+    )))
     .await;
 }
 

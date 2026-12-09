@@ -35,11 +35,7 @@ impl Fixture {
                 config.database.default = "sqlite".into();
                 config.database.add_connection(
                     "sqlite",
-                    ConnectionConfig::sqlite(
-                        laravel::db::sqlx::sqlite::SqliteConnectOptions::new()
-                            .filename(&database)
-                            .create_if_missing(true),
-                    ),
+                    ConnectionConfig::new(format!("sqlite://{}?mode=rwc", database.display())),
                 );
                 config.cache.default = "database".into();
                 config.cache.prefix = "test:".into();
