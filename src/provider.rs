@@ -6,7 +6,7 @@ use crate::{Config, ResponseCache};
 /// Register typed defaults, a lazy overridable cache service, and `responsecache:clear`.
 /// Middleware placement remains explicit; this provider never installs global middleware.
 pub fn service_provider() -> impl ServiceProvider {
-    Package::new("responsecache")
+    Package::<Config>::new("responsecache")
         .config(|config, env| {
             config.set(Config::from_env(env));
         })
