@@ -3234,7 +3234,7 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-responsecache"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "axum",
  "clap",
